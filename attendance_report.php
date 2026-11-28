@@ -1,0 +1,148 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/attendance_helpers.php';
+
+/**
+ * Construye el reporte de checador (empleado/día) aplicando los filtros.
+ * Lo usan index.php (tabla) y export_att.php (CSV) para que siempre coincidan.
+ *
+ * @param array{estado?:string,empleado?:string,departamento?:string} $filters
+ * @return array{rows: list<array<string,mixed>>, departments: array<string,string>}
+ */
+function build_attendance_report(PDO $pdo, string $from, string $to, array $filters = []): array
+{
+    $filterStatus = (string)($filters['estado'] ?? 'todos');
+    $filterEmployee = trim((string)($filters['empleado'] ?? ''));
+    $filterDepartment = trim((string)($filters['departamento'] ?? ''));
+
+    $start = DateTimeImmutable::createFromFormat('!Y-m-d', $from);
+    $end = DateTimeImmutable::createFromFormat('!Y-m-d', $to);
+    if (!$start || !$end || $end < $start || $start->diff($end)->days > 366) {
+        throw new InvalidArgumentException('El rango de fechas no es válido o excede 367 días.');
+    }
+
+    $sql = <<<'SQL'
+SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
+       COALESCE(d.dept_name, N'') AS departamento,
+       CONVERT(date, p.punch_time) AS fecha,
+       p.punch_time, p.punch_type, p.workstate, p.workcode,
+       p.terminal_id, t.terminal_name, s.shift_name,
+       CONVERT(time(0), s.shift_start) AS hora_inicio,
+       CONVERT(time(0), s.shift_end) AS hora_fin
+FROM dbo.att_punches AS p
+JOIN dbo.hr_employee AS e ON e.id = p.emp_id
+LEFT JOIN dbo.hr_department AS d ON d.id = e.emp_dept
+LEFT JOIN dbo.att_terminal AS t ON t.id = p.terminal_id
+OUTER APPLY (
+  SELECT TOP (1) detail.shift_ID
+  FROM dbo.att_day_details AS detail
+  WHERE detail.employee_id = p.emp_id
+    AND CONVERT(date, detail.att_date) = CONVERT(date, p.punch_time)
+  ORDER BY detail.sortindex
+) AS dd
+OUTER APPLY (
+  SELECT TOP (1) assignment.shift_id
+  FROM dbo.rh_employee_schedule AS assignment
+  WHERE assignment.employee_id = p.emp_id
+    AND assignment.valid_from <= CONVERT(date, p.punch_time)
+    AND (assignment.valid_to IS NULL OR assignment.valid_to >= CONVERT(date, p.punch_time))
+    AND assignment.weekday = (DATEDIFF(day, CONVERT(date, '19000101', 112), CONVERT(date, p.punch_time)) % 7) + 1
+  ORDER BY assignment.valid_from DESC, assignment.id DESC
+) AS es
+LEFT JOIN dbo.att_shift AS s ON s.id = COALESCE(dd.shift_ID, es.shift_id)
+WHERE p.punch_time >= :desde AND p.punch_time < DATEADD(day, 1, :hasta)
+ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
+SQL;
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([':desde' => $start->format('Y-m-d'), ':hasta' => $end->format('Y-m-d')]);
+
+    $groups = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
+        $groups[$record['emp_id'] . '|' . $record['fecha']][] = $record;
+    }
+
+    $toTime = static fn(array $punches, ?int $index): ?DateTimeImmutable =>
+        $index !== null ? new DateTimeImmutable((string)$punches[$index]['punch_time']) : null;
+
+    $allRows = [];
+    $departments = [];
+    foreach ($groups as $punches) {
+        $first = $punches[0];
+        $firstAt = new DateTimeImmutable((string)$first['punch_time']);
+        $summary = summarize_attendance_punches($punches);
+        $exitAt = $toTime($punches, $summary['exit_index']);
+        $mealOut = $toTime($punches, $summary['meal_out_index']);
+        $mealBack = $toTime($punches, $summary['meal_back_index']);
+        $overtimeEntry = $toTime($punches, $summary['overtime_entry_index']);
+        $overtimeExit = $toTime($punches, $summary['overtime_exit_index']);
+        $lateMinutes = calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null);
+        $status = $lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo');
+        $overtimeMinutes = (int)($summary['overtime_minutes'] ?? 0);
+        $mealMinutes = (int)($summary['meal_minutes'] ?? 0);
+        $deptName = (string)$first['departamento'];
+        if ($deptName !== '') {
+            $departments[$deptName] = $deptName;
+        }
+        $allRows[] = [
+            'fecha' => (new DateTimeImmutable((string)$first['fecha']))->format('Y-m-d'),
+            'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
+            'pin' => (string)$first['emp_pin'],
+            'departamento' => $deptName,
+            'horario' => $first['shift_name'] ?: ($first['hora_inicio'] ?: 'Sin horario'),
+            'entrada' => $firstAt->format('H:i:s'),
+            'salida_comida' => $mealOut?->format('H:i:s') ?? '—',
+            'regreso_comida' => $mealBack?->format('H:i:s') ?? '—',
+            'salida' => $exitAt?->format('H:i:s') ?? '—',
+            'entrada_extra' => $overtimeEntry?->format('H:i:s') ?? '—',
+            'salida_extra' => $overtimeExit?->format('H:i:s') ?? '—',
+            'tiempo_extra' => format_attendance_duration($overtimeMinutes),
+            'comida' => format_attendance_duration($mealMinutes),
+            'estado' => $status,
+            'has_overtime' => $overtimeMinutes > 0 || $overtimeEntry !== null || $overtimeExit !== null,
+            'has_meal' => $mealMinutes > 0 || $mealOut !== null || $mealBack !== null,
+            'minutos' => $lateMinutes,
+            'descuento' => ($lateMinutes ?? 0) * 3,
+            'cantidad' => count($punches),
+            'detalle_marcas' => array_map(static function (array $punch, int $index) use ($summary): string {
+                $at = new DateTimeImmutable((string)$punch['punch_time']);
+                return $at->format('H:i:s') . ' · ' . ($summary['labels'][$index] ?? 'Checada');
+            }, $punches, array_keys($punches)),
+        ];
+    }
+
+    $normalize = static function (string $value): string {
+        $value = function_exists('mb_strtolower') ? mb_strtolower(trim($value), 'UTF-8') : strtolower(trim($value));
+        if (class_exists('Normalizer')) {
+            $value = Normalizer::normalize($value, Normalizer::FORM_D);
+            $value = preg_replace('/\p{Mn}/u', '', $value) ?? $value;
+        }
+        return $value;
+    };
+    $normEmp = $normalize($filterEmployee);
+    $normDept = $normalize($filterDepartment);
+
+    $rows = [];
+    foreach ($allRows as $r) {
+        $keep = match ($filterStatus) {
+            'retardo' => $r['estado'] === 'Retardo',
+            'a_tiempo' => $r['estado'] === 'A tiempo',
+            'sin_horario' => $r['estado'] === 'Sin horario',
+            'extras' => $r['has_overtime'],
+            'comida' => $r['has_meal'],
+            default => true,
+        };
+        if (!$keep) {
+            continue;
+        }
+        if ($normEmp !== '' && !str_contains($normalize($r['empleado'] . ' ' . $r['pin']), $normEmp)) {
+            continue;
+        }
+        if ($normDept !== '' && $normalize($r['departamento']) !== $normDept) {
+            continue;
+        }
+        $rows[] = $r;
+    }
+    natcasesort($departments);
+
+    return ['rows' => $rows, 'departments' => $departments];
+}

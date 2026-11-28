@@ -4,6 +4,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/module_tabs.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/attendance_helpers.php';
+require_once __DIR__ . '/attendance_report.php';
 require_permission('report_view');
 $branding = branding_settings();
 $today = (new DateTimeImmutable('today'))->format('Y-m-d');
@@ -26,132 +27,13 @@ try {
         throw new RuntimeException('Falta habilitar la extensión PDO_SQLSRV de PHP.');
     }
     $pdo = db();
-    $sql = <<<'SQL'
-SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
-       COALESCE(d.dept_name, N'') AS departamento,
-       CONVERT(date, p.punch_time) AS fecha,
-       p.punch_time, p.punch_type, p.workstate, p.workcode,
-       p.terminal_id, t.terminal_name, s.shift_name,
-       CONVERT(time(0), s.shift_start) AS hora_inicio,
-       CONVERT(time(0), s.shift_end) AS hora_fin
-FROM dbo.att_punches AS p
-JOIN dbo.hr_employee AS e ON e.id = p.emp_id
-LEFT JOIN dbo.hr_department AS d ON d.id = e.emp_dept
-LEFT JOIN dbo.att_terminal AS t ON t.id = p.terminal_id
-OUTER APPLY (
-  SELECT TOP (1) detail.shift_ID
-  FROM dbo.att_day_details AS detail
-  WHERE detail.employee_id = p.emp_id
-    AND CONVERT(date, detail.att_date) = CONVERT(date, p.punch_time)
-  ORDER BY detail.sortindex
-) AS dd
-OUTER APPLY (
-  SELECT TOP (1) assignment.shift_id
-  FROM dbo.rh_employee_schedule AS assignment
-  WHERE assignment.employee_id = p.emp_id
-    AND assignment.valid_from <= CONVERT(date, p.punch_time)
-    AND (assignment.valid_to IS NULL OR assignment.valid_to >= CONVERT(date, p.punch_time))
-    AND assignment.weekday = (DATEDIFF(day, CONVERT(date, '19000101', 112), CONVERT(date, p.punch_time)) % 7) + 1
-  ORDER BY assignment.valid_from DESC, assignment.id DESC
-) AS es
-LEFT JOIN dbo.att_shift AS s ON s.id = COALESCE(dd.shift_ID, es.shift_id)
-WHERE p.punch_time >= :desde AND p.punch_time < DATEADD(day, 1, :hasta)
-ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
-SQL;
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([':desde' => $start->format('Y-m-d'), ':hasta' => $end->format('Y-m-d')]);
-    $groups = [];
-    $allRows = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
-        $key = $record['emp_id'] . '|' . $record['fecha'];
-        $groups[$key][] = $record;
-    }
-    foreach ($groups as $punches) {
-        $first = $punches[0];
-        $firstAt = new DateTimeImmutable((string)$punches[0]['punch_time']);
-        $summary = summarize_attendance_punches($punches);
-        $exitAt = $summary['exit_index'] !== null
-            ? new DateTimeImmutable((string)$punches[$summary['exit_index']]['punch_time']) : null;
-        $lateMinutes = calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null);
-        $mealOut = $summary['meal_out_index'] !== null ? new DateTimeImmutable((string)$punches[$summary['meal_out_index']]['punch_time']) : null;
-        $mealBack = $summary['meal_back_index'] !== null ? new DateTimeImmutable((string)$punches[$summary['meal_back_index']]['punch_time']) : null;
-        $overtimeEntry = $summary['overtime_entry_index'] !== null ? new DateTimeImmutable((string)$punches[$summary['overtime_entry_index']]['punch_time']) : null;
-        $overtimeExit = $summary['overtime_exit_index'] !== null ? new DateTimeImmutable((string)$punches[$summary['overtime_exit_index']]['punch_time']) : null;
-        $status = $lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo');
-        $overtimeMinutes = (int)($summary['overtime_minutes'] ?? 0);
-        $mealMinutes = (int)($summary['meal_minutes'] ?? 0);
-        $hasOvertime = $overtimeMinutes > 0 || $overtimeEntry !== null || $overtimeExit !== null;
-        $hasMeal = $mealMinutes > 0 || $mealOut !== null || $mealBack !== null;
-        $deptName = (string)$first['departamento'];
-        if ($deptName !== '') {
-            $departments[$deptName] = $deptName;
-        }
-        $allRows[] = [
-            'fecha' => (new DateTimeImmutable((string)$first['fecha']))->format('Y-m-d'),
-            'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
-            'pin' => (string)$first['emp_pin'],
-            'departamento' => $deptName,
-            'horario' => $first['shift_name'] ?: ($first['hora_inicio'] ?: 'Sin horario'),
-            'entrada' => $firstAt->format('H:i:s'),
-            'salida_comida' => $mealOut?->format('H:i:s') ?? '—',
-            'regreso_comida' => $mealBack?->format('H:i:s') ?? '—',
-            'salida' => $exitAt?->format('H:i:s') ?? '—',
-            'entrada_extra' => $overtimeEntry?->format('H:i:s') ?? '—',
-            'salida_extra' => $overtimeExit?->format('H:i:s') ?? '—',
-            'tiempo_extra' => format_attendance_duration($overtimeMinutes),
-            'comida' => format_attendance_duration($mealMinutes),
-            'estado' => $status,
-            'has_overtime' => $hasOvertime,
-            'has_meal' => $hasMeal,
-            'minutos' => $lateMinutes,
-            'descuento' => ($lateMinutes ?? 0) * 3,
-            'cantidad' => count($punches),
-            'detalle_marcas' => array_map(static function (array $punch, int $index) use ($summary): string {
-                $at = new DateTimeImmutable((string)$punch['punch_time']);
-                return $at->format('H:i:s') . ' · ' . ($summary['labels'][$index] ?? 'Checada');
-            }, $punches, array_keys($punches)),
-        ];
-    }
-
-    $normalizeFilter = static function (string $value): string {
-        $value = function_exists('mb_strtolower') ? mb_strtolower(trim($value), 'UTF-8') : strtolower(trim($value));
-        if (class_exists('Normalizer')) {
-            $value = Normalizer::normalize($value, Normalizer::FORM_D);
-            $value = preg_replace('/\p{Mn}/u', '', $value) ?? $value;
-        }
-        return $value;
-    };
-    $normEmpQuery = $normalizeFilter($filterEmployee);
-    $normDeptQuery = $normalizeFilter($filterDepartment);
-
-    foreach ($allRows as $r) {
-        if ($filterStatus === 'retardo' && $r['estado'] !== 'Retardo') {
-            continue;
-        }
-        if ($filterStatus === 'a_tiempo' && $r['estado'] !== 'A tiempo') {
-            continue;
-        }
-        if ($filterStatus === 'sin_horario' && $r['estado'] !== 'Sin horario') {
-            continue;
-        }
-        if ($filterStatus === 'extras' && !$r['has_overtime']) {
-            continue;
-        }
-        if ($filterStatus === 'comida' && !$r['has_meal']) {
-            continue;
-        }
-        if ($normEmpQuery !== '') {
-            $haystackEmp = $normalizeFilter($r['empleado'] . ' ' . $r['pin']);
-            if (!str_contains($haystackEmp, $normEmpQuery)) {
-                continue;
-            }
-        }
-        if ($normDeptQuery !== '' && $normalizeFilter($r['departamento']) !== $normDeptQuery) {
-            continue;
-        }
-        $rows[] = $r;
-    }
-    natcasesort($departments);
+    $report = build_attendance_report($pdo, $from, $to, [
+        'estado' => $filterStatus,
+        'empleado' => $filterEmployee,
+        'departamento' => $filterDepartment,
+    ]);
+    $rows = $report['rows'];
+    $departments = $report['departments'];
 } catch (Throwable $exception) {
     $error = $exception instanceof InvalidArgumentException || $exception instanceof RuntimeException
         ? $exception->getMessage() : 'No se pudo consultar CHECADOR. Revisa la conexión y los permisos de SQL.';
@@ -167,13 +49,6 @@ $totalPunches = array_sum(array_column($rows, 'cantidad'));
 $lateRows = array_filter($rows, static fn($row) => (int)($row['minutos'] ?? 0) > 0);
 $lateDays = count($lateRows);
 $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos'] ?? 0), $rows));
-$exportQuery = http_build_query([
-    'desde' => $from,
-    'hasta' => $to,
-    'estado' => $filterStatus,
-    'empleado' => $filterEmployee,
-    'departamento' => $filterDepartment,
-]);
 ?>
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -210,7 +85,7 @@ $exportQuery = http_build_query([
   </label>
   <button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
-  <a class="button" href="export.php?<?=h($exportQuery)?>">Descargar CSV</a>
+  <button type="submit" formaction="export_att.php">Descargar CSV</button>
 </form>
 <p class="hint">Se permiten 10 minutos de tolerancia. Desde el minuto 11 se calculan $3 MXN por cada minuto completo de retardo. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></section>
 <?php if (has_permission('sync_run')): ?><section class="card"><form class="sync" method="post" action="sync.php" onsubmit="return confirm('Sincronizar checadas y usuarios entre CHECADOR y el F19. ¿Continuar?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><button>Sincronizar ahora</button></form><p class="hint">La sincronización automática se configura en Configuración. No transfiere huellas ni limpia el reloj.</p></section><?php endif; ?>
