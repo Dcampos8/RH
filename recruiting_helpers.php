@@ -1,6 +1,34 @@
 <?php
 declare(strict_types=1);
 
+const INTERVIEW_STATUSES = [
+    'Programada', 'Entrevistada', 'En evaluación', 'En seguimiento',
+    'Contratada', 'No seleccionada', 'No se presentó', 'Cancelada',
+];
+
+function recruiting_validate_status(?string $status, ?string $previous): void
+{
+    if ($status !== $previous && !in_array($status, INTERVIEW_STATUSES, true)) {
+        throw new InvalidArgumentException('Selecciona un estatus de la lista.');
+    }
+}
+
+function recruiting_status_select(?string $current): void
+{
+    ?>
+    <select name="estatus" required>
+        <?php if ($current === null || $current === ''): ?>
+            <option value="">Selecciona un estatus</option>
+        <?php elseif (!in_array($current, INTERVIEW_STATUSES, true)): ?>
+            <option value="<?=h($current)?>" selected><?=h($current)?> (anterior)</option>
+        <?php endif; ?>
+        <?php foreach (INTERVIEW_STATUSES as $status): ?>
+            <option value="<?=h($status)?>" <?=$status === $current ? 'selected' : ''?>><?=h($status)?></option>
+        <?php endforeach; ?>
+    </select>
+    <?php
+}
+
 const INTERVIEW_FIELDS = [
     'nombre' => ['Nombre del aspirante', 100, true],
     'puesto' => ['Puesto', 100, true],
@@ -197,7 +225,9 @@ function recruiting_fields(array $schema, array $values): void
         $inputType = match ($type) { 'date' => 'date', 'integer', 'decimal' => 'number', default => 'text' };
         ?>
         <label><?=h($label)?>
-            <?php if ($key === 'comentarios'): ?>
+            <?php if ($key === 'estatus'): ?>
+                <?php recruiting_status_select(is_string($value) ? $value : null); ?>
+            <?php elseif ($key === 'comentarios'): ?>
                 <textarea name="<?=h($key)?>" maxlength="<?=h($type)?>"><?=h($value)?></textarea>
             <?php else: ?>
                 <input name="<?=h($key)?>" type="<?=$inputType?>" value="<?=h($value)?>"

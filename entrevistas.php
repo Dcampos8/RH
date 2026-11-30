@@ -71,6 +71,8 @@ try {
         } elseif ($tab === 'entrevistas' && $action === 'save') {
             $data = recruiting_input(INTERVIEW_FIELDS);
             $previous = $selectedId ? recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId, true) : [];
+            $data['estatus'] ??= $selectedId ? ($previous['estatus'] ?? null) : 'Programada';
+            recruiting_validate_status($data['estatus'], $previous['estatus'] ?? null);
             $period = (int)($_POST['rh_periodo_id'] ?? 0);
             if ($period !== (int)($previous['rh_periodo_id'] ?? 0)) {
                 if (!empty($previous['rh_periodo_id'])) {
@@ -92,6 +94,7 @@ try {
             $data = recruiting_input(['estatus' => ['Estatus', 150, true]]);
             $comment = recruiting_comment_input(false);
             $previous = recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId, true);
+            recruiting_validate_status($data['estatus'], $previous['estatus'] ?? null);
             if ($data['estatus'] !== (string)($previous['estatus'] ?? '')) {
                 $pdo->prepare('UPDATE dbo.rh_entrevistas SET estatus = ? WHERE id = ?')
                     ->execute([$data['estatus'], $selectedId]);
@@ -260,12 +263,7 @@ if ($selected && $tab === 'vacantes') {
 <form method="post" class="filters recruiting-fields">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="status">
-<label>Estatus<input name="estatus" list="interview-status-options" maxlength="150" required
-    value="<?=h(($_POST['action'] ?? '') === 'status' ? ($_POST['estatus'] ?? '') : ($selected['estatus'] ?? ''))?>"></label>
-<datalist id="interview-status-options">
-<?php foreach (['Programada', 'Entrevistada', 'En evaluación', 'En seguimiento', 'Contratada', 'No seleccionada', 'No se presentó', 'Cancelada'] as $status): ?>
-<option value="<?=h($status)?>"><?php endforeach; ?>
-</datalist>
+<label>Estatus<?php recruiting_status_select($selected['estatus'] ?? null); ?></label>
 <label>Comentario opcional<textarea name="comment" maxlength="4000"><?=h(($_POST['action'] ?? '') === 'status' ? ($_POST['comment'] ?? '') : '')?></textarea></label>
 <button type="submit">Guardar seguimiento</button>
 </form>
@@ -279,7 +277,7 @@ if ($selected && $tab === 'vacantes') {
 <form method="post" class="filters recruiting-fields">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="save">
 <?php recruiting_fields($schema, $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
-    ? $_POST : ($selected ?? ($tab === 'vacantes' ? ['numero_posiciones' => 1] : ['fecha_entrevista' => date('Y-m-d'), 'estatus' => 'Programada']))); ?>
+    ? array_replace($_POST, ['estatus' => in_array($_POST['estatus'] ?? null, INTERVIEW_STATUSES, true) ? $_POST['estatus'] : ($selected['estatus'] ?? 'Programada')]) : ($selected ?? ($tab === 'vacantes' ? ['numero_posiciones' => 1] : ['fecha_entrevista' => date('Y-m-d'), 'estatus' => 'Programada']))); ?>
 <?php if ($tab === 'entrevistas'): ?>
 <?php if (!empty($selected['rh_periodo_id'])): ?>
 <input type="hidden" name="rh_periodo_id" value="<?=h($selected['rh_periodo_id'])?>">
