@@ -6,6 +6,7 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 
 - El inicio de sesión utiliza `dbo.sys_user`, que ya existe en CHECADOR. Se usa `username` y `user_pwd`; no se crea una tabla de usuarios paralela.
 - La cuenta `admin` conserva acceso total. Desde **Administración → Permisos** asigna a cada cuenta de `sys_user` el acceso al módulo Checador, al módulo Notificaciones legales o a ambos, y activa por separado las secciones y acciones correspondientes.
+- **Configuración** y **Usuarios de plataforma** aparecen en el menú principal según los permisos asignados a la cuenta y se pueden habilitar sin acceso al módulo Checador.
 - Cada cuenta inicia sin acceso a módulos. En **Permisos**, admin habilita por usuario la pestaña Checador o Notificaciones legales y luego las secciones necesarias. Cada página y acción valida permisos en PHP; ocultar el enlace no es la única protección.
 - Las cuentas nuevas se insertan en `sys_user`. La aplicación guarda sus contraseñas con bcrypt dentro de `user_pwd` (la columna existente es de 64 caracteres). Las contraseñas existentes en texto directo también se pueden validar; no se cambian automáticamente.
 - Las cuentas creadas aquí son para este portal; el programa de escritorio original podría usar otro formato de contraseña.

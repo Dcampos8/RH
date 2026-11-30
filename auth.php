@@ -83,7 +83,7 @@ function current_user_permissions(): array
     if ($permissions['schedule_manage']) $permissions['schedule_view'] = true;
     if ($permissions['legal_notifications_manage']) $permissions['legal_notifications_view'] = true;
     if (!$permissions['checador_module_view']) {
-        foreach (['report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'platform_users_manage', 'settings_manage', 'sync_run'] as $permission) {
+        foreach (['report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $permission) {
             $permissions[$permission] = false;
         }
     }
