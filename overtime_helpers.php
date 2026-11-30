@@ -26,7 +26,7 @@ function overtime_employees(int $departmentId): array
     $parts = array_map(static fn(string $column): string => "COALESCE(NULLIF(LTRIM(RTRIM($column)), '') + N' ', N'')", $columns);
     $name = 'LTRIM(RTRIM(' . implode(' + ', $parts) . '))';
     $stmt = db_admp24()->prepare(
-        "SELECT $id, $name FROM dbo.cat_empleados WHERE id_departamento = ? ORDER BY 2, 1"
+        "SELECT $id, $name FROM dbo.cat_empleados WHERE id_departamento = ? AND estatus = 'A' ORDER BY 2, 1"
     );
     $stmt->execute([$departmentId]);
     return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
