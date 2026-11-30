@@ -58,11 +58,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Selecciona un empleado del departamento asignado.');
             }
             $date = overtime_date((string)($_POST['date'] ?? ''))->format('Y-m-d');
-            $start = (string)($_POST['start'] ?? '');
-            $end = (string)($_POST['end'] ?? '');
-            if (!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $start)
-                || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $end) || $start === $end) {
-                throw new InvalidArgumentException('Ingresa horas de inicio y fin distintas y válidas.');
+            $duration = (string)($_POST['duration'] ?? '');
+            $unit = (string)($_POST['duration_unit'] ?? '');
+            if (!preg_match('/^\d{1,5}(?:\.\d{1,2})?$/D', $duration)
+                || !in_array($unit, ['hours', 'minutes'], true)) {
+                throw new InvalidArgumentException('Ingresa una cantidad válida y selecciona horas o minutos.');
+            }
+            $hours = round((float)$duration / ($unit === 'minutes' ? 60 : 1), 2);
+            if ($hours <= 0 || $hours > 999.99) {
+                throw new InvalidArgumentException('La duración debe equivaler a entre 0.01 y 999.99 horas.');
             }
             $amount = (string)($_POST['amount'] ?? '');
             $reason = trim((string)($_POST['reason'] ?? ''));
@@ -70,19 +74,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 || preg_match_all('/./us', $reason) > 255) {
                 throw new InvalidArgumentException('Ingresa un monto válido y un motivo de hasta 255 caracteres.');
             }
-            $minutes = (int)substr($end, 0, 2) * 60 + (int)substr($end, 3)
-                - (int)substr($start, 0, 2) * 60 - (int)substr($start, 3);
-            $hours = number_format(($minutes + 1440) % 1440 / 60, 2, '.', '');
             $pdo->beginTransaction();
             [$from, $to] = overtime_window($pdo, $monday, true);
             if ($date < $from || $date > $to) {
                 throw new InvalidArgumentException('La fecha está fuera de las semanas habilitadas.');
             }
             $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.horas_extras
-                (fecha, hora_inicio, hora_fin, horas, motivo, area, usuario_registro, fecha_registro,
+                (fecha, horas, motivo, area, usuario_registro, fecha_registro,
                  nombre_empleado, monto, rh_department_id, rh_admp_employee_id, rh_recorded_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$date, $start, $end, $hours, $reason, $department, $username,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute([$date, number_format($hours, 2, '.', ''), $reason, $department, $username,
                 (new DateTimeImmutable())->format('Y-m-d H:i:s'), $name, $amount, $departmentId, $employeeId, $userId]);
             $pdo->commit();
         } elseif ($action === 'review' && $canReview) {
@@ -150,8 +151,7 @@ try {
         if ($from > $to || $from->diff($to)->days > 366) {
             throw new InvalidArgumentException('Selecciona un rango de hasta 367 días.');
         }
-        $sql = 'SELECT id, fecha, nombre_empleado, area, CONVERT(char(5), hora_inicio, 108) AS hora_inicio, CONVERT(char(5), hora_fin, 108) AS hora_fin,
-            horas, motivo, monto, usuario_registro, rh_review_status
+        $sql = 'SELECT id, fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
@@ -205,8 +205,8 @@ try {
 <?php endforeach; ?>
 </select></label>
 <label>Fecha<input type="date" name="date" min="<?=h($range[0])?>" max="<?=h($range[1])?>" required></label>
-<label>Inicio<input type="time" name="start" required></label>
-<label>Fin<input type="time" name="end" required></label>
+<label>Cantidad<input type="number" name="duration" min="0.01" step="0.01" required></label>
+<label>Unidad<select name="duration_unit" required><option value="hours">Horas</option><option value="minutes">Minutos</option></select></label>
 <label>Monto<input type="number" name="amount" min="0" max="99999999.99" step="0.01" required></label>
 <label>Motivo<input name="reason" maxlength="255" required></label>
 <button type="submit">Registrar</button>
@@ -248,11 +248,11 @@ try {
 </form>
 <?php if ($rows): ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Inicio</th><th>Fin</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canReview): ?><th>Revisión</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canReview): ?><th>Revisión</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
-<?php foreach (['fecha', 'nombre_empleado', 'area', 'hora_inicio', 'hora_fin', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
+<?php foreach (['fecha', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
 <td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
 <td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?></td>
