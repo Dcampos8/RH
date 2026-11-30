@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+function attendance_grace_minutes(PDO $pdo): ?int
+{
+    if ($pdo->query("SELECT OBJECT_ID(N'dbo.rh_attendance_settings', N'U')")->fetchColumn() === null) {
+        return null;
+    }
+    $minutes = $pdo->query('SELECT grace_minutes FROM dbo.rh_attendance_settings WHERE id = 1')->fetchColumn();
+    return $minutes === false ? null : (int)$minutes;
+}
+
 function calculate_late_minutes(DateTimeImmutable $firstPunch, string $date, ?string $scheduledStart, int $graceMinutes = 10): ?int
 {
     $scheduledStart = trim((string)$scheduledStart);
@@ -13,12 +22,11 @@ function calculate_late_minutes(DateTimeImmutable $firstPunch, string $date, ?st
 
 function attendance_shift_times(?string $name, ?string $start, ?string $end): array
 {
-    // Some legacy overnight shifts are named with their local clock range.
-    // Use that range when it explicitly identifies an overnight shift.
+    // Keep the calculation aligned with shifts named by an explicit clock range.
     if (preg_match('/^\s*((?:[01]?[0-9]|2[0-3]):[0-5][0-9])\s*[-–—]\s*((?:[01]?[0-9]|2[0-3]):[0-5][0-9])\s*$/u', (string)$name, $match)) {
         $namedStart = str_pad($match[1], 5, '0', STR_PAD_LEFT);
         $namedEnd = str_pad($match[2], 5, '0', STR_PAD_LEFT);
-        if ($namedEnd < $namedStart) {
+        if ($namedEnd !== $namedStart) {
             return [$namedStart . ':00', $namedEnd . ':00'];
         }
     }

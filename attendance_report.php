@@ -7,7 +7,7 @@ require_once __DIR__ . '/attendance_helpers.php';
  * Lo usan index.php (tabla) y export_att.php (CSV) para que siempre coincidan.
  *
  * @param array{estado?:string,empleado?:string,departamento?:string} $filters
- * @return array{rows: list<array<string,mixed>>, departments: array<string,string>}
+ * @return array{rows: list<array<string,mixed>>, departments: array<string,string>, grace_minutes: int}
  */
 function build_attendance_report(PDO $pdo, string $from, string $to, array $filters = []): array
 {
@@ -73,6 +73,7 @@ LEFT JOIN dbo.att_shift AS ps ON ps.id = COALESCE(prev_dd.shift_ID, prev_es.shif
 WHERE p.punch_time >= :desde AND p.punch_time < :limite
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
+    $graceMinutes = attendance_grace_minutes($pdo) ?? 10;
     $stmt = $pdo->prepare($sql);
     // Read one day on either side so a partial date filter does not split a night shift.
     $stmt->execute([
@@ -139,7 +140,7 @@ SQL;
         $mealBack = $toTime($punches, $summary['meal_back_index'] ?? null);
         $overtimeEntry = $toTime($punches, $summary['overtime_entry_index'] ?? null);
         $overtimeExit = $toTime($punches, $summary['overtime_exit_index'] ?? null);
-        $lateMinutes = $exitOnly ? null : calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null);
+        $lateMinutes = $exitOnly ? null : calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null, $graceMinutes);
         $status = $exitOnly ? 'Sin entrada' : ($lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo'));
         $overtimeMinutes = (int)($summary['overtime_minutes'] ?? 0);
         $mealMinutes = (int)($summary['meal_minutes'] ?? 0);
@@ -212,5 +213,5 @@ SQL;
     }
     natcasesort($departments);
 
-    return ['rows' => $rows, 'departments' => $departments];
+    return ['rows' => $rows, 'departments' => $departments, 'grace_minutes' => $graceMinutes];
 }

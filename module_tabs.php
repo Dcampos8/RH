@@ -55,6 +55,7 @@ function portal_icon(string $name): string
         'logout' => '<path d="M11 4H5v16h6m3-12 4 4-4 4m-5-4h9"/>',
         'marca' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15" cy="8" r="1"/>',
         'sincronizacion' => '<path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
+        'retardos' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'permisos' => '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
     ];
     return '<svg class="portal-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' . $paths[$name] . '</svg>';
@@ -62,7 +63,7 @@ function portal_icon(string $name): string
 
 function render_settings_tabs(string $activeTab): void
 {
-    $tabs = ['marca' => 'Marca del portal', 'sincronizacion' => 'Sincronización'];
+    $tabs = ['marca' => 'Marca del portal', 'sincronizacion' => 'Sincronización', 'retardos' => 'Retardos'];
     if (is_admin_user()) {
         $tabs['permisos'] = 'Permisos';
     }
