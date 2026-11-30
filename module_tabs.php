@@ -15,35 +15,49 @@ function render_module_tabs(string $activeModule): void
             break;
         }
     }
+    $modules = [
+        ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
+        ['overtime', 'Horas extras', 'horas_extras.php', has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')],
+        ['anniversaries', 'Cumpleaños y aniversarios', 'aniversarios.php', has_permission('anniversaries_view')],
+        ['seniority', 'Antigüedad del personal', 'antiguedad.php', has_permission('seniority_view')],
+        ['legal', 'Notificaciones legales', 'notificaciones_legales.php', has_permission('legal_notifications_view')],
+        ['users', 'Usuarios de plataforma', 'users.php', has_permission('platform_users_manage')],
+        ['settings', 'Configuración', 'settings.php', has_permission('settings_manage')],
+    ];
     ?>
-    <nav class="module-tabs" aria-label="Módulos principales" role="tablist">
-        <?php if (has_permission('checador_module_view')): ?>
-            <a role="tab" class="<?=$activeModule === 'checador' ? 'is-active' : ''?>" href="<?=h($checadorRoute)?>" <?=$activeModule === 'checador' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Checador</a>
-        <?php endif; ?>
-        <?php if (has_permission('legal_notifications_view')): ?>
-            <a role="tab" class="<?=$activeModule === 'legal' ? 'is-active' : ''?>" href="notificaciones_legales.php" <?=$activeModule === 'legal' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Notificaciones legales</a>
-        <?php endif; ?>
-        <?php if (has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')): ?>
-            <a role="tab" class="<?=$activeModule === 'overtime' ? 'is-active' : ''?>" href="horas_extras.php" <?=$activeModule === 'overtime' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Horas extras</a>
-        <?php endif; ?>
-        <?php if (has_permission('platform_users_manage')): ?>
-            <a role="tab" class="<?=$activeModule === 'users' ? 'is-active' : ''?>" href="users.php" <?=$activeModule === 'users' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Usuarios de plataforma</a>
-        <?php endif; ?>
-        <?php if (has_permission('settings_manage')): ?>
-            <a role="tab" class="<?=$activeModule === 'settings' ? 'is-active' : ''?>" href="settings.php" <?=$activeModule === 'settings' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Configuración</a>
-        <?php endif; ?>
-        <?php if (has_permission('anniversaries_view')): ?>
-            <a role="tab" class="<?=$activeModule === 'anniversaries' ? 'is-active' : ''?>" href="aniversarios.php" <?=$activeModule === 'anniversaries' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Cumpleaños y aniversarios</a>
-        <?php endif; ?>
-        <?php if (has_permission('seniority_view')): ?>
-            <a role="tab" class="<?=$activeModule === 'seniority' ? 'is-active' : ''?>" href="antiguedad.php" <?=$activeModule === 'seniority' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Antigüedad del personal</a>
-        <?php endif; ?>
+    <nav class="portal-nav" aria-label="Módulos principales">
+        <div class="portal-nav-title">Módulos</div>
+        <?php foreach ($modules as [$key, $label, $url, $allowed]): ?>
+            <?php if ($allowed): ?>
+                <a href="<?=h($url)?>" <?=$activeModule === $key ? 'aria-current="page"' : ''?>>
+                    <?=portal_icon($key)?><span><?=h($label)?></span>
+                </a>
+            <?php endif; ?>
+        <?php endforeach; ?>
         <form class="module-logout" method="post" action="logout.php">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-            <button type="submit">Cerrar sesión</button>
+            <button type="submit"><?=portal_icon('logout')?> Cerrar sesión</button>
         </form>
     </nav>
     <?php
+}
+
+function portal_icon(string $name): string
+{
+    $paths = [
+        'checador' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'overtime' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>',
+        'anniversaries' => '<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M7 3v6m10-6v6M3 11h18m-13 5h2m4 0h2"/>',
+        'seniority' => '<path d="M4 20h16M7 16v-4m5 4V8m5 8V4"/>',
+        'legal' => '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
+        'users' => '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>',
+        'settings' => '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" class="icon-knob"/><circle cx="16" cy="12" r="2" class="icon-knob"/><circle cx="10" cy="17" r="2" class="icon-knob"/>',
+        'logout' => '<path d="M11 4H5v16h6m3-12 4 4-4 4m-5-4h9"/>',
+        'marca' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m4 16 5-5 4 4 3-3 4 4"/><circle cx="15" cy="8" r="1"/>',
+        'sincronizacion' => '<path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
+        'permisos' => '<path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+    ];
+    return '<svg class="portal-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' . $paths[$name] . '</svg>';
 }
 
 function render_settings_tabs(string $activeTab): void
@@ -55,7 +69,7 @@ function render_settings_tabs(string $activeTab): void
     ?>
     <nav class="module-tabs" aria-label="Secciones de configuración">
         <?php foreach ($tabs as $tab => $label): ?>
-            <a href="settings.php?tab=<?=h($tab)?>" <?=$activeTab === $tab ? 'aria-current="page"' : ''?>><?=h($label)?></a>
+            <a href="settings.php?tab=<?=h($tab)?>" <?=$activeTab === $tab ? 'aria-current="page"' : ''?>><?=portal_icon($tab)?><?=h($label)?></a>
         <?php endforeach; ?>
     </nav>
     <?php

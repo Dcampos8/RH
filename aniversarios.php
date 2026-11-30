@@ -95,7 +95,7 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
 </style>
 <link rel="icon" href="favicon.php" sizes="any">
 </head>
-<body style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>">
+<body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>">
 <main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong>Recursos Humanos</div></div>
 <?php render_module_tabs('anniversaries'); ?>
