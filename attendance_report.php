@@ -28,7 +28,10 @@ SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
        p.punch_time, p.punch_type, p.workstate, p.workcode,
        p.terminal_id, t.terminal_name, s.shift_name,
        CONVERT(time(0), s.shift_start) AS hora_inicio,
-       CONVERT(time(0), s.shift_end) AS hora_fin
+       CONVERT(time(0), s.shift_end) AS hora_fin,
+       ps.shift_name AS turno_anterior,
+       CONVERT(time(0), ps.shift_start) AS inicio_anterior,
+       CONVERT(time(0), ps.shift_end) AS fin_anterior
 FROM dbo.att_punches AS p
 JOIN dbo.hr_employee AS e ON e.id = p.emp_id
 LEFT JOIN dbo.hr_department AS d ON d.id = e.emp_dept
@@ -50,6 +53,23 @@ OUTER APPLY (
   ORDER BY assignment.valid_from DESC, assignment.id DESC
 ) AS es
 LEFT JOIN dbo.att_shift AS s ON s.id = COALESCE(dd.shift_ID, es.shift_id)
+OUTER APPLY (
+  SELECT TOP (1) detail.shift_ID
+  FROM dbo.att_day_details AS detail
+  WHERE detail.employee_id = p.emp_id
+    AND CONVERT(date, detail.att_date) = DATEADD(day, -1, CONVERT(date, p.punch_time))
+  ORDER BY detail.sortindex
+) AS prev_dd
+OUTER APPLY (
+  SELECT TOP (1) assignment.shift_id
+  FROM dbo.rh_employee_schedule AS assignment
+  WHERE assignment.employee_id = p.emp_id
+    AND assignment.valid_from <= DATEADD(day, -1, CONVERT(date, p.punch_time))
+    AND (assignment.valid_to IS NULL OR assignment.valid_to >= DATEADD(day, -1, CONVERT(date, p.punch_time)))
+    AND assignment.weekday = (DATEDIFF(day, CONVERT(date, '19000101', 112), DATEADD(day, -1, CONVERT(date, p.punch_time))) % 7) + 1
+  ORDER BY assignment.valid_from DESC, assignment.id DESC
+) AS prev_es
+LEFT JOIN dbo.att_shift AS ps ON ps.id = COALESCE(prev_dd.shift_ID, prev_es.shift_id)
 WHERE p.punch_time >= :desde AND p.punch_time < :limite
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
@@ -67,9 +87,21 @@ SQL;
         $previousEntry = $groups[$previousKey][0] ?? null;
         if ($previousEntry !== null && belongs_to_previous_night_shift($at, $record, $previousEntry)) {
             $groups[$previousKey][] = $record;
-        } else {
-            $groups[$record['emp_id'] . '|' . $record['fecha']][] = $record;
+            continue;
         }
+
+        $key = $record['emp_id'] . '|' . $record['fecha'];
+        $previousStart = $record['inicio_anterior'] ?? $record['hora_inicio'] ?? '';
+        $previousEnd = $record['fin_anterior'] ?? $record['hora_fin'] ?? '';
+        if (!isset($groups[$key]) && $previousEnd !== '' && $previousEnd < $previousStart
+            && is_night_shift_exit_time($at, $record['hora_inicio'] ?? null, $previousEnd)) {
+            $record['solo_salida'] = true;
+            $record['shift_name'] = $record['turno_anterior'] ?? $record['shift_name'];
+            $record['hora_inicio'] = $previousStart;
+            $groups[$key . '|salida'][] = $record;
+            continue;
+        }
+        $groups[$key][] = $record;
     }
 
     $toTime = static fn(array $punches, ?int $index): ?DateTimeImmutable =>
@@ -83,14 +115,16 @@ SQL;
             continue;
         }
         $firstAt = new DateTimeImmutable((string)$first['punch_time']);
-        $summary = summarize_attendance_punches($punches);
+        $exitOnly = !empty($first['solo_salida']);
+        $summary = $exitOnly ? ['exit_index' => count($punches) - 1, 'labels' => [count($punches) - 1 => 'Salida']]
+            : summarize_attendance_punches($punches);
         $exitAt = $toTime($punches, $summary['exit_index']);
-        $mealOut = $toTime($punches, $summary['meal_out_index']);
-        $mealBack = $toTime($punches, $summary['meal_back_index']);
-        $overtimeEntry = $toTime($punches, $summary['overtime_entry_index']);
-        $overtimeExit = $toTime($punches, $summary['overtime_exit_index']);
-        $lateMinutes = calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null);
-        $status = $lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo');
+        $mealOut = $toTime($punches, $summary['meal_out_index'] ?? null);
+        $mealBack = $toTime($punches, $summary['meal_back_index'] ?? null);
+        $overtimeEntry = $toTime($punches, $summary['overtime_entry_index'] ?? null);
+        $overtimeExit = $toTime($punches, $summary['overtime_exit_index'] ?? null);
+        $lateMinutes = $exitOnly ? null : calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null);
+        $status = $exitOnly ? 'Sin entrada' : ($lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo'));
         $overtimeMinutes = (int)($summary['overtime_minutes'] ?? 0);
         $mealMinutes = (int)($summary['meal_minutes'] ?? 0);
         $deptName = (string)$first['departamento'];
@@ -103,7 +137,7 @@ SQL;
             'pin' => (string)$first['emp_pin'],
             'departamento' => $deptName,
             'horario' => $first['shift_name'] ?: ($first['hora_inicio'] ?: 'Sin horario'),
-            'entrada' => $firstAt->format('H:i:s'),
+            'entrada' => $exitOnly ? '—' : $firstAt->format('H:i:s'),
             'salida_comida' => $mealOut?->format('H:i:s') ?? '—',
             'regreso_comida' => $mealBack?->format('H:i:s') ?? '—',
             'salida' => $exitAt?->format('H:i:s') ?? '—',

@@ -25,15 +25,22 @@ function belongs_to_previous_night_shift(DateTimeImmutable $punch, array $record
         return false;
     }
 
+    return is_night_shift_exit_time($punch, $record['hora_inicio'] ?? null, $end);
+}
+
+function is_night_shift_exit_time(DateTimeImmutable $punch, ?string $nextStartTime, string $end): bool
+{
     $date = $punch->format('Y-m-d');
     $expectedEnd = new DateTimeImmutable($date . ' ' . $end);
     $cutoff = $expectedEnd->modify('+3 hours');
-    if (!empty($record['hora_inicio'])) {
-        $nextStart = new DateTimeImmutable($date . ' ' . $record['hora_inicio']);
+    if ($nextStartTime !== null && $nextStartTime !== '') {
+        $nextStart = new DateTimeImmutable($date . ' ' . $nextStartTime);
         // When schedules are close together, assign marks to the closer scheduled boundary.
         if ($nextStart > $expectedEnd) {
             $midpoint = $expectedEnd->modify('+' . intdiv($nextStart->getTimestamp() - $expectedEnd->getTimestamp(), 2) . ' seconds');
             $cutoff = min($cutoff, $midpoint);
+        } else {
+            return $punch < $nextStart;
         }
     }
     return $punch <= $cutoff;
