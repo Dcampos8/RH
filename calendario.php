@@ -3,12 +3,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/module_tabs.php';
+require_once __DIR__ . '/calendar_dates.php';
 
 require_permission('calendar_view');
 $manage = has_permission('calendar_manage');
 $year = filter_input(INPUT_GET, 'anio', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1900, 'max_range' => 9998]]) ?: (int)date('Y');
 $error = '';
-$rows = [];
+$rows = calendar_mexico_dates($year);
 $selected = null;
 $types = [0 => 'Festivo sin descanso obligatorio', 1 => 'No laborable'];
 $branding = branding_settings();
@@ -26,6 +27,10 @@ try {
         $action = (string)($_POST['action'] ?? '');
         if (!$date || $date->format('Y-m-d') !== $input || !in_array($action, ['save','delete'], true)) {
             throw new InvalidArgumentException('Selecciona una fecha válida.');
+        }
+        $base = calendar_mexico_dates((int)$date->format('Y'));
+        if ($action === 'save' && !empty($base[$input]['no_laborable'])) {
+            throw new InvalidArgumentException('La fecha ya está registrada como descanso obligatorio de la LFT.');
         }
         $pdo->beginTransaction();
         if ($action === 'delete') {
@@ -47,10 +52,17 @@ try {
     }
     $stmt = $pdo->prepare('SELECT CONVERT(char(10), fecha, 23) AS fecha, nombre, no_laborable FROM dbo.rh_calendar WHERE fecha >= ? AND fecha < ? ORDER BY fecha');
     $stmt->execute([$year . '-01-01', ($year + 1) . '-01-01']);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $row) {
-        if ($row['fecha'] === ($_GET['editar'] ?? null)) $selected = $row;
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $key = $row['fecha'];
+        if (!empty($rows[$key]['no_laborable'])) {
+            continue;
+        }
+        $rows[$key] = $row;
+        if ($key === ($_GET['editar'] ?? null)) {
+            $selected = $row;
+        }
     }
+    ksort($rows);
 } catch (Throwable $exception) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     error_log('[Calendario] ' . $exception->getMessage());
@@ -62,6 +74,7 @@ try {
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'])?></div></div>
 <?php render_module_tabs('calendar'); ?>
 <h1>Calendario laboral</h1>
+<p class="hint">Los descansos federales se muestran automáticamente según el <a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf#page=23" target="_blank" rel="noopener noreferrer">artículo 74 de la Ley Federal del Trabajo</a>. Registra las jornadas electorales ordinarias que correspondan a tu ubicación y los días internos de la empresa.</p>
 <?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
 <form method="get" class="filters"><label>Año<input type="number" name="anio" min="1900" max="9998" value="<?=h($year)?>"></label><button>Consultar</button></form>
 <?php if ($manage): ?>
@@ -75,7 +88,7 @@ try {
 </form></section>
 <?php endif; ?>
 <section class="card table-wrap"><table><thead><tr><th>Fecha</th><th>Nombre</th><th>Tipo</th><?php if ($manage): ?><th>Acción</th><?php endif; ?></tr></thead><tbody>
-<?php foreach ($rows as $row): ?><tr><td><?=h($row['fecha'])?></td><td><?=h($row['nombre'])?></td><td><?=h($types[(int)$row['no_laborable']])?></td>
-<?php if ($manage): ?><td><a href="calendario.php?anio=<?=h($year)?>&amp;editar=<?=h($row['fecha'])?>">Editar</a></td><?php endif; ?></tr><?php endforeach; ?>
+<?php foreach ($rows as $row): ?><tr><td><?=h($row['fecha'])?></td><td><?=h($row['nombre'])?></td><td><?=h(!empty($row['predefinido']) && $row['no_laborable'] ? 'Descanso obligatorio (LFT)' : $types[(int)$row['no_laborable']])?></td>
+<?php if ($manage): ?><td><?php if (empty($row['predefinido'])): ?><a href="calendario.php?anio=<?=h($year)?>&amp;editar=<?=h($row['fecha'])?>">Editar</a><?php endif; ?></td><?php endif; ?></tr><?php endforeach; ?>
 </tbody></table><?php if (!$rows && !$error): ?><p>No hay fechas registradas para este año.</p><?php endif; ?></section>
 </main></body></html>
