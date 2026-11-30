@@ -111,7 +111,7 @@ SQL;
     $departments = [];
     foreach ($groups as $punches) {
         $first = $punches[0];
-        if ($first['fecha'] < $from || $first['fecha'] > $to) {
+        if ($first['fecha'] > $to) {
             continue;
         }
         $firstAt = new DateTimeImmutable((string)$first['punch_time']);
@@ -119,6 +119,15 @@ SQL;
         $summary = $exitOnly ? ['exit_index' => count($punches) - 1, 'labels' => [count($punches) - 1 => 'Salida']]
             : summarize_attendance_punches($punches);
         $exitAt = $toTime($punches, $summary['exit_index']);
+        $reportDate = $first['fecha'];
+        if ($reportDate < $from) {
+            // A checkout inside the requested range can display the complete shift once.
+            $exitDate = $exitAt?->format('Y-m-d');
+            if ($exitDate === null || $exitDate < $from || $exitDate > $to) {
+                continue;
+            }
+            $reportDate = $exitDate;
+        }
         $mealOut = $toTime($punches, $summary['meal_out_index'] ?? null);
         $mealBack = $toTime($punches, $summary['meal_back_index'] ?? null);
         $overtimeEntry = $toTime($punches, $summary['overtime_entry_index'] ?? null);
@@ -132,7 +141,7 @@ SQL;
             $departments[$deptName] = $deptName;
         }
         $allRows[] = [
-            'fecha' => (new DateTimeImmutable((string)$first['fecha']))->format('Y-m-d'),
+            'fecha' => $reportDate,
             'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
             'pin' => (string)$first['emp_pin'],
             'departamento' => $deptName,
@@ -151,9 +160,10 @@ SQL;
             'minutos' => $lateMinutes,
             'descuento' => ($lateMinutes ?? 0) * 3,
             'cantidad' => count($punches),
-            'detalle_marcas' => array_map(static function (array $punch, int $index) use ($summary): string {
+            'detalle_marcas' => array_map(static function (array $punch, int $index) use ($summary, $first, $exitAt): string {
                 $at = new DateTimeImmutable((string)$punch['punch_time']);
-                return $at->format('H:i:s') . ' · ' . ($summary['labels'][$index] ?? 'Checada');
+                $crossesMidnight = $exitAt !== null && $exitAt->format('Y-m-d') !== $first['fecha'];
+                return $at->format($crossesMidnight ? 'd/m H:i:s' : 'H:i:s') . ' · ' . ($summary['labels'][$index] ?? 'Checada');
             }, $punches, array_keys($punches)),
         ];
     }

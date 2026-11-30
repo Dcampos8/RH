@@ -79,6 +79,7 @@ function summarize_attendance_punches(array $punches): array
     $date = (new DateTimeImmutable((string)$punches[0]['punch_time']))->format('Y-m-d');
     $startText = trim((string)($punches[0]['hora_inicio'] ?? ''));
     $endText = trim((string)($punches[0]['hora_fin'] ?? ''));
+    $overnight = $startText !== '' && $endText !== '' && $endText < $startText;
     $expectedEnd = null;
     if ($endText !== '') {
         $expectedEnd = new DateTimeImmutable($date . ' ' . $endText);
@@ -108,7 +109,12 @@ function summarize_attendance_punches(array $punches): array
             }
         } elseif (count($mealCandidates) === 1 && $count === 2) {
             // One early mark well before shift end is more likely a meal departure than checkout.
-            $mealOutIndex = $mealCandidates[0];
+            $candidate = $mealCandidates[0];
+            if ($overnight && $times[$candidate]->format('Y-m-d') !== $date) {
+                $exitIndex = $candidate;
+            } else {
+                $mealOutIndex = $candidate;
+            }
         }
 
         $nearEnd = array_values(array_filter($beforeShift, static fn(int $index): bool =>
@@ -121,6 +127,8 @@ function summarize_attendance_punches(array $punches): array
             $remainingAfterShift = $afterShift;
             if ($nearEnd) {
                 $exitIndex = $nearEnd[count($nearEnd) - 1];
+            } elseif ($overnight) {
+                $exitIndex = array_shift($remainingAfterShift);
             }
             if (count($remainingAfterShift) >= 2) {
                 $overtimeEntryIndex = $remainingAfterShift[0];
@@ -145,6 +153,7 @@ function summarize_attendance_punches(array $punches): array
         elseif ($index === $mealOutIndex) $labels[$index] = 'Salida a comida';
         elseif ($index === $mealBackIndex) $labels[$index] = 'Regreso de comida';
         elseif ($index === $overtimeEntryIndex) $labels[$index] = 'Entrada extra';
+        elseif ($index === $exitIndex && $overnight) $labels[$index] = 'Salida';
         elseif ($index === $overtimeExitIndex) $labels[$index] = 'Salida extra';
         elseif ($index === $exitIndex) $labels[$index] = 'Salida';
         else $labels[$index] = 'Checada adicional';
