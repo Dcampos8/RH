@@ -16,6 +16,14 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 
 El módulo **Notificaciones legales** es una pestaña independiente y usa la misma instancia y credenciales SQL configuradas para CHECADOR; solo cambia la base destino a `ADMP24`. Si hace falta, define `ADMP24_DSN` o `dsn_admp24` conservando el mismo servidor, usuario y contraseña. Permite capturar, editar y eliminar registros, buscar en la lista y consultar el historial general o por expediente. Cada alta, edición y eliminación genera una versión con los datos antes/después, usuario, fecha UTC y motivo opcional. El historial conserva incluso los registros eliminados y bloquea `UPDATE`/`DELETE`.
 
+## Horas extras
+
+1. Después de instalar la tabla de permisos del portal, ejecuta `sql/overtime.sql` en la instancia SQL Server que contiene CHECADOR y H_EXTRAS. La cuenta SQL de CHECADOR requiere lectura y escritura en `H_EXTRAS.dbo.horas_extras` y `H_EXTRAS.dbo.rh_overtime_windows`. La conexión ADMP24 requiere lectura de `dbo.cat_empleados` y `dbo.cat_departamentos`.
+2. Confirma los nombres de las columnas del catálogo ADMP24. Por defecto se usa `cat_empleados.id_empleado` y `cat_empleados.nombre`. Si difieren, configura `overtime_employee_id_column` y `overtime_employee_name_columns` en `config.php`. Esta última clave admite varias columnas, por ejemplo `['nombre', 'apellido_paterno', 'apellido_materno']`.
+3. En **Administración**, habilita **Capturar horas extras** y asigna un departamento de ADMP24 a cada cuenta que capture. Otorga **Revisar horas extras** a RH y **Programar semanas de captura** a las cuentas de Administración que lo necesiten. La cuenta `admin` tiene acceso a revisión y programación.
+
+Las semanas van de lunes a domingo en horario de Ciudad de México. Empieza habilitada la semana actual. Las reglas programadas aplican a todos los departamentos y siguen vigentes hasta la siguiente regla. Se captura el monto manualmente y las horas se calculan a partir del inicio y fin. El registro guarda el identificador de ADMP24 en `rh_admp_employee_id` y conserva la referencia histórica `id_empleado` para el catálogo local de H_EXTRAS. Las capturas existentes aparecen como pendientes hasta que RH las revise. La tabla `configuracion_periodos` se conserva para los consumidores existentes.
+
 ## Reporte y sincronización
 
 - Reporte por fechas de las checadas de `att_punches`, agrupadas por empleado y día. Muestra entrada, salida y todas las marcas intermedias.

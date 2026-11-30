@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+
+function overtime_departments(): array
+{
+    return db_admp24()->query('SELECT id_departamento, departamento FROM dbo.cat_departamentos ORDER BY departamento')
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+function overtime_employees(int $departmentId): array
+{
+    $configPath = __DIR__ . '/config.php';
+    $config = require is_file($configPath) ? $configPath : __DIR__ . '/config.example.php';
+    $nameColumns = $config['overtime_employee_name_columns'] ?? ['nombre'];
+    if (!is_array($nameColumns) || !$nameColumns) {
+        throw new RuntimeException('Configura al menos una columna para el nombre del empleado.');
+    }
+    $columns = [];
+    foreach ([$config['overtime_employee_id_column'] ?? 'id_empleado', ...$nameColumns] as $column) {
+        if (!is_string($column) || !preg_match('/^[a-zA-Z_][a-zA-Z_0-9]*$/D', $column)) {
+            throw new RuntimeException('Configuración de columnas de empleados inválida.');
+        }
+        $columns[] = '[' . $column . ']';
+    }
+    $id = array_shift($columns);
+    $parts = array_map(static fn(string $column): string => "COALESCE(NULLIF(LTRIM(RTRIM($column)), '') + N' ', N'')", $columns);
+    $name = 'LTRIM(RTRIM(' . implode(' + ', $parts) . '))';
+    $stmt = db_admp24()->prepare(
+        "SELECT $id, $name FROM dbo.cat_empleados WHERE id_departamento = ? ORDER BY 2, 1"
+    );
+    $stmt->execute([$departmentId]);
+    return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+function overtime_date(string $input): DateTimeImmutable
+{
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input);
+    if (!$date || $date->format('Y-m-d') !== $input) {
+        throw new InvalidArgumentException('Selecciona una fecha v?lida.');
+    }
+    return $date;
+}
+
+function overtime_window(PDO $pdo, DateTimeImmutable $monday, bool $lock = false): array
+{
+    $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
+    $stmt = $pdo->prepare('SELECT TOP (1) weeks_enabled FROM H_EXTRAS.dbo.rh_overtime_windows'
+        . $hint . ' WHERE starts_on <= ? ORDER BY starts_on DESC');
+    $stmt->execute([$monday->format('Y-m-d')]);
+    $weeks = (int)($stmt->fetchColumn() ?: 1);
+    $stmt->closeCursor();
+    return [
+        $monday->modify('-' . ($weeks - 1) . ' weeks')->format('Y-m-d'),
+        $monday->modify('+6 days')->format('Y-m-d'),
+    ];
+}
+

@@ -46,6 +46,9 @@ function permission_catalog(): array
         'platform_users_manage' => 'Crear cuentas de acceso',
         'settings_manage' => 'Cambiar configuración y marca del portal',
         'sync_run' => 'Ejecutar sincronización con el reloj',
+        'overtime_capture' => 'Capturar horas extras del departamento asignado',
+        'overtime_review' => 'Revisar horas extras de todos los departamentos',
+        'overtime_periods' => 'Programar semanas de captura',
         'legal_notifications_view' => 'Acceder al módulo Notificaciones legales (consulta)',
         'legal_notifications_manage' => 'Capturar, editar y eliminar notificaciones legales',
     ];
@@ -66,12 +69,11 @@ function current_user_permissions(): array
     $permissions = array_fill_keys(array_keys(permission_catalog()), false);
     if ($userId > 0) {
         try {
-            $columns = implode(', ', array_map(static fn($key) => '[' . $key . ']', array_keys(permission_catalog())));
-            $stmt = db()->prepare("SELECT $columns FROM dbo.rh_user_permissions WHERE user_id = ?");
+            $stmt = db()->prepare("SELECT * FROM dbo.rh_user_permissions WHERE user_id = ?");
             $stmt->execute([$userId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($row) {
-                foreach (permission_catalog() as $key => $_label) $permissions[$key] = (bool)$row[$key];
+                foreach (permission_catalog() as $key => $_label) $permissions[$key] = (bool)($row[$key] ?? false);
             }
         } catch (Throwable $exception) {
             // A missing permission table never grants elevated access.
@@ -114,6 +116,9 @@ function default_user_route(): string
         'platform_users_manage' => 'users.php',
         'settings_manage' => 'settings.php',
         'legal_notifications_view' => 'notificaciones_legales.php',
+        'overtime_capture' => 'horas_extras.php',
+        'overtime_review' => 'horas_extras.php',
+        'overtime_periods' => 'horas_extras.php',
     ] as $permission => $route) {
         if (has_permission($permission)) return $route;
     }

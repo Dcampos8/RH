@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/module_tabs.php';
 require_once __DIR__ . '/branding.php';
+require_once __DIR__ . '/overtime_helpers.php';
 require_admin();
 
 $pdo = db();
@@ -10,6 +11,21 @@ $catalog = permission_catalog();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
 $users = [];
+$overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
+    AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_review') IS NOT NULL
+    AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_periods') IS NOT NULL
+    AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_department_id') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn() === 1;
+$departments = [];
+$departmentsLoaded = false;
+$departmentId = 0;
+try {
+    if ($overtimeReady) {
+        $departments = overtime_departments();
+        $departmentsLoaded = true;
+    }
+} catch (RuntimeException $exception) {
+    error_log($exception->getMessage());
+}
 $selectedId = (int)($_GET['usuario'] ?? $_POST['user_id'] ?? 0);
 
 try {
@@ -39,9 +55,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
             if ($values['schedule_manage']) $values['schedule_view'] = 1;
             if ($values['legal_notifications_manage']) $values['legal_notifications_view'] = 1;
 
+            if ($departmentsLoaded) {
+                $departmentId = (int)($_POST['overtime_department_id'] ?? 0);
+                if (($departmentId !== 0 && !isset($departments[$departmentId])) || ($values['overtime_capture'] && !$departmentId)) {
+                    throw new InvalidArgumentException('Selecciona un departamento válido de ADMP24 para la captura.');
+                }
+                $values['overtime_department_id'] = $departmentId ?: null;
+            } elseif ($overtimeReady && $values['overtime_capture']) {
+                $previous = $pdo->prepare('SELECT overtime_department_id FROM dbo.rh_user_permissions WHERE user_id = ?');
+                $previous->execute([$selectedId]);
+                if (!(int)$previous->fetchColumn()) {
+                    throw new InvalidArgumentException('ADMP24 no está disponible para asignar un departamento.');
+                }
+            }
+
+            if (!$overtimeReady) {
+                unset($values['overtime_capture'], $values['overtime_review'], $values['overtime_periods']);
+            }
+
             $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WHERE user_id = ?');
             $existing->execute([$selectedId]);
-            $fields = array_keys($catalog);
+            $fields = array_keys($values);
             if ((int)$existing->fetchColumn() > 0) {
                 $setters = array_map(static fn($field) => '[' . $field . '] = ?', $fields);
                 $update = $pdo->prepare('UPDATE dbo.rh_user_permissions SET ' . implode(', ', $setters) . ', updated_by = ?, updated_at = SYSUTCDATETIME() WHERE user_id = ?');
@@ -69,10 +103,13 @@ if ($selectedId > 0) {
     foreach ($users as $user) if ((int)$user['id'] === $selectedId) $selectedUser = $user;
     if ($selectedUser) {
         try {
-            $stmt = $pdo->prepare('SELECT ' . implode(', ', array_keys($catalog)) . ' FROM dbo.rh_user_permissions WHERE user_id = ?');
+            $stmt = $pdo->prepare('SELECT * FROM dbo.rh_user_permissions WHERE user_id = ?');
             $stmt->execute([$selectedId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($row) foreach ($catalog as $permission => $_label) $permissions[$permission] = (bool)$row[$permission];
+            if ($row) {
+                foreach ($catalog as $permission => $_label) $permissions[$permission] = (bool)($row[$permission] ?? false);
+                $departmentId = (int)($row['overtime_department_id'] ?? 0);
+            }
         } catch (Throwable $exception) {
             $error = $error ?: 'Ejecuta sql/user_permissions.sql para habilitar el panel de permisos.';
         }
@@ -83,7 +120,18 @@ $branding = branding_settings($pdo);
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Permisos · Checador</title><link rel="stylesheet" href="assets/app.css"><style>.permission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.permission-option{display:flex;align-items:flex-start;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}.permission-option input{min-height:auto;margin-top:4px;accent-color:var(--brand)}.permission-option strong{display:block;color:var(--ink);font-size:14px}.permission-option small{display:block;margin-top:4px;color:var(--muted);font-weight:400}.permission-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.permission-groups h2{font-size:16px}</style><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main><div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong>Administración de accesos</div></div><?php render_module_tabs('admin'); ?><h1>Panel de permisos</h1><p><a href="index.php">Volver al reporte</a></p>
 <?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?><?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
 <section class="card"><form method="get"><label>Cuenta<select name="usuario" required><option value="">Selecciona un usuario</option><?php foreach ($users as $user): ?><option value="<?=h($user['id'])?>" <?=$selectedId === (int)$user['id'] ? 'selected' : ''?>><?=h($user['username'])?></option><?php endforeach; ?></select></label><button>Editar permisos</button></form></section>
-<?php if ($selectedUser): ?><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="user_id" value="<?=h($selectedId)?>"><div class="permission-groups"><section class="card"><h2>Módulo Checador</h2><div class="permission-grid"><?php foreach (['checador_module_view', 'report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'platform_users_manage', 'settings_manage', 'sync_run'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small><?php if ($key === 'employee_create'): ?>También habilita la vista de empleados.<?php elseif ($key === 'schedule_manage'): ?>También habilita la vista de horarios.<?php else: ?>Define si verá el módulo completo o la sección correspondiente.<?php endif; ?></small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Módulo Notificaciones legales</h2><div class="permission-grid"><?php foreach (['legal_notifications_view', 'legal_notifications_manage'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small>Da acceso a la consulta; la casilla de administración permite capturar, editar y eliminar.</small></span></label><?php endforeach; ?></div></section></div><section class="card"><button>Guardar permisos de <?=h($selectedUser['username'])?></button><p class="hint">Habilita primero el acceso al módulo y después selecciona qué secciones puede usar. El acceso para administrar Notificaciones legales también incluye consulta. La cuenta admin siempre conserva acceso total.</p></section></form><?php endif; ?>
+<?php if ($selectedUser): ?><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="user_id" value="<?=h($selectedId)?>"><div class="permission-groups"><section class="card"><h2>Módulo Checador</h2><div class="permission-grid"><?php foreach (['checador_module_view', 'report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'platform_users_manage', 'settings_manage', 'sync_run'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small><?php if ($key === 'employee_create'): ?>También habilita la vista de empleados.<?php elseif ($key === 'schedule_manage'): ?>También habilita la vista de horarios.<?php else: ?>Define si verá el módulo completo o la sección correspondiente.<?php endif; ?></small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Módulo Notificaciones legales</h2><div class="permission-grid"><?php foreach (['legal_notifications_view', 'legal_notifications_manage'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small>Da acceso a la consulta; la casilla de administración permite capturar, editar y eliminar.</small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Módulo Horas extras</h2>
+<?php if ($overtimeReady): ?><div class="permission-grid">
+<?php foreach (['overtime_capture', 'overtime_review', 'overtime_periods'] as $key): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
+<?php endforeach; ?>
+<?php if ($departmentsLoaded): ?>
+<label>Departamento para captura<select name="overtime_department_id"><option value="0">Sin asignar</option>
+<?php foreach ($departments as $id => $name): ?><option value="<?=h($id)?>" <?=$id === $departmentId ? 'selected' : ''?>><?=h($name)?></option><?php endforeach; ?>
+</select></label>
+<?php else: ?><p class="hint">ADMP24 no está disponible. Se conservará el departamento guardado.</p><?php endif; ?>
+</div><?php else: ?><p class="hint">Ejecuta sql/overtime.sql para habilitar estos permisos.</p><?php endif; ?>
+</section></div><section class="card"><button>Guardar permisos de <?=h($selectedUser['username'])?></button><p class="hint">Habilita primero el acceso al módulo y después selecciona qué secciones puede usar. El acceso para administrar Notificaciones legales también incluye consulta. La cuenta admin siempre conserva acceso total.</p></section></form><?php endif; ?>
 </main><script>
 const checadorModule = document.querySelector('[name="permissions[checador_module_view]"]');
 if (checadorModule) {

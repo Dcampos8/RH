@@ -25,6 +25,9 @@ function render_module_tabs(string $activeModule): void
         <?php if (has_permission('legal_notifications_view')): ?>
             <a role="tab" class="<?=$activeModule === 'legal' ? 'is-active' : ''?>" href="notificaciones_legales.php" <?=$activeModule === 'legal' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Notificaciones legales</a>
         <?php endif; ?>
+        <?php if (has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')): ?>
+            <a role="tab" class="<?=$activeModule === 'overtime' ? 'is-active' : ''?>" href="horas_extras.php" <?=$activeModule === 'overtime' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Horas extras</a>
+        <?php endif; ?>
         <?php if (is_admin_user()): ?>
             <a role="tab" class="<?=$activeModule === 'admin' ? 'is-active' : ''?>" href="permisos.php" <?=$activeModule === 'admin' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Administración</a>
         <?php endif; ?>
