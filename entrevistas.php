@@ -23,6 +23,7 @@ $rows = $periods = $notes = $history = $options = [];
 $vacancyComputed = [];
 $selected = null;
 $pdo = null;
+$writeStep = '';
 $branding = branding_settings();
 
 try {
@@ -33,6 +34,13 @@ try {
             throw new InvalidArgumentException('La solicitud venció. Recarga la página.');
         }
         $action = $_POST['action'] ?? '';
+        $writeStep = match ($action) {
+            'save' => $tab === 'vacantes' ? 'Guardar vacante' : 'Guardar entrevista',
+            'status' => 'Actualizar estatus',
+            'note' => 'Guardar comentario',
+            'close', 'reopen', 'register_period' => 'Guardar periodo de vacante',
+            default => '',
+        };
         $actor = (string)$_SESSION['app_username'];
         $at = date('Y-m-d H:i:s');
         $pdo->beginTransaction();
@@ -94,6 +102,7 @@ try {
                     $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
                     $pdo->prepare("UPDATE dbo.rh_entrevistas SET $set WHERE id = ?")->execute([...array_values($data), $selectedId]);
                 }
+                $writeStep = 'Guardar cambio en rh_entrevistas_log';
                 recruiting_record_changes($pdo, $selectedId, $previous, $data, $actor, $at);
             }
         } elseif ($tab === 'entrevistas' && $selectedId && $action === 'status') {
@@ -104,13 +113,16 @@ try {
             if ($data['estatus'] !== (string)($previous['estatus'] ?? '')) {
                 $pdo->prepare('UPDATE dbo.rh_entrevistas SET estatus = ? WHERE id = ?')
                     ->execute([$data['estatus'], $selectedId]);
+                $writeStep = 'Guardar cambio en rh_entrevistas_log';
                 recruiting_record_changes($pdo, $selectedId, $previous, $data, $actor, $at);
             }
             if ($comment !== null) {
+                $writeStep = 'Guardar comentario en rh_entrevistas_comentarios';
                 recruiting_record_comment($pdo, $selectedId, $comment, $actor, $at);
             }
         } elseif ($tab === 'entrevistas' && $action === 'note' && $selectedId) {
             recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId, true);
+            $writeStep = 'Guardar comentario en rh_entrevistas_comentarios';
             recruiting_record_comment($pdo, $selectedId, recruiting_comment_input(true), $actor, $at);
         } else {
             throw new InvalidArgumentException('La acción seleccionada no está disponible.');
@@ -133,7 +145,7 @@ try {
     error_log('[Entrevistas] ' . $exception->getMessage());
     $sqlCode = $exception instanceof PDOException ? (int)($exception->errorInfo[1] ?? 0) : 0;
     $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : match ($sqlCode) {
-        271 => 'ADMP24 marcó una columna como calculada o no editable. El administrador puede consultar la columna exacta en el registro de PHP.',
+        271 => 'ADMP24 rechazó la escritura en una columna calculada o no editable.',
         207, 208 => 'Falta una tabla o columna del módulo en ADMP24. Verifica sql/interviews.sql.',
         229, 230 => 'La cuenta SQL del portal no tiene permiso para guardar o consultar el historial en ADMP24.',
         2601, 2627 => 'SQL Server detectó un folio duplicado. Recarga y vuelve a intentar.',
@@ -144,6 +156,15 @@ try {
     };
     if ($sqlCode !== 0 && is_admin_user()) {
         $error .= ' Código SQL Server: ' . $sqlCode . '.';
+        if ($sqlCode === 271) {
+            if ($writeStep !== '') {
+                $error .= ' Operación: ' . $writeStep . '.';
+            }
+            $detail = (string)($exception->errorInfo[2] ?? $exception->getMessage());
+            if (preg_match("~(?:column|columna)\s+['\"\[]([a-zA-Z_][a-zA-Z_0-9. ]{0,127})['\"\]]~iu", $detail, $column)) {
+                $error .= ' Columna: ' . $column[1] . '.';
+            }
+        }
     }
 }
 
