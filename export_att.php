@@ -13,11 +13,31 @@ $filters = [
     'departamento' => (string)($_GET['departamento'] ?? ''),
 ];
 
+$raw = ($_GET['modo'] ?? '') === 'marcas';
+
 try {
     if (!extension_loaded('pdo_sqlsrv')) {
         throw new RuntimeException('Falta habilitar la extensión PDO_SQLSRV de PHP.');
     }
-    $report = build_attendance_report(db(), $from, $to, $filters);
+    if ($raw) {
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d', $from);
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d', $to);
+        if (!$start || !$end || $start->format('Y-m-d') !== $from || $end->format('Y-m-d') !== $to || $end < $start) {
+            throw new InvalidArgumentException('Selecciona un rango de fechas válido.');
+        }
+        $marks = db()->prepare('SELECT p.id, CONVERT(varchar(30), p.punch_time, 121) AS marca,
+            e.emp_pin, e.emp_firstname, e.emp_lastname, d.dept_name, p.punch_type, p.workstate, p.workcode,
+            p.terminal_id, t.terminal_name
+            FROM dbo.att_punches p
+            LEFT JOIN dbo.hr_employee e ON e.id = p.emp_id
+            LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept
+            LEFT JOIN dbo.att_terminal t ON t.id = p.terminal_id
+            WHERE p.punch_time >= ? AND p.punch_time < ?
+            ORDER BY p.punch_time, p.id');
+        $marks->execute([$from, $end->modify('+1 day')->format('Y-m-d')]);
+    } else {
+        $report = build_attendance_report(db(), $from, $to, $filters);
+    }
 } catch (Throwable $exception) {
     http_response_code($exception instanceof InvalidArgumentException ? 400 : 500);
     header('Content-Type: text/plain; charset=utf-8');
@@ -35,12 +55,26 @@ $cell = static function (mixed $value): string {
 $statusSuffix = $filters['estado'] !== 'todos' ? '_' . preg_replace('/[^a-z_]/', '', $filters['estado']) : '';
 $filename = sprintf('checador_%s_a_%s%s.csv', $from, $to, $statusSuffix);
 
+if ($raw) {
+    $filename = sprintf('checadas_originales_%s_a_%s.csv', $from, $to);
+}
+
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename="' . $filename . '"');
 header('Cache-Control: no-store');
 
 $out = fopen('php://output', 'wb');
 fwrite($out, "\xEF\xBB\xBF"); // BOM para que Excel respete acentos
+if ($raw) {
+    fputcsv($out, ['Folio', 'Fecha y hora original', 'PIN', 'Nombre', 'Apellidos', 'Departamento',
+        'Tipo de marca', 'Estado del reloj', 'Código del reloj', 'ID terminal', 'Terminal'], ',', '"', '');
+    while ($mark = $marks->fetch(PDO::FETCH_NUM)) {
+        fputcsv($out, array_map($cell, $mark), ',', '"', '');
+    }
+    fclose($out);
+    exit;
+}
+
 fputcsv($out, [
     'Fecha', 'Empleado', 'PIN', 'Departamento', 'Horario', 'Entrada',
     'Salida comida', 'Regreso comida', 'Duración comida', 'Salida',

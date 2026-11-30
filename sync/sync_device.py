@@ -81,13 +81,17 @@ def main(actor_id: int | None, scheduled: bool) -> int:
         client = ZK(str(device_ip), port=int(device_port), timeout=10, password=int(device_password),
                     force_udp=False, ommit_ping=True)
         device = client.connect()
-        # Solo lecturas del terminal al obtener usuarios/checadas. La única
-        # escritura al terminal es crear cuentas que existen en CHECADOR.
+        # Keep the import date aligned with the local clock sent to the terminal.
+        local_now = datetime.now().replace(microsecond=0)
+        try:
+            if device.set_time(local_now) is False:
+                raise RuntimeError("el terminal rechazó el ajuste")
+            clock_status = f"reloj ajustado a {local_now:%Y-%m-%d %H:%M:%S}"
+        except Exception as clock_error:
+            clock_status = f"no se pudo ajustar la hora del reloj ({clock_error})"
         terminal_users = device.get_users() or []
         attendance = device.get_attendance() or []
-        # Mexico City uses UTC-6 for current dates. Use a fixed offset because
-        # Windows Python installations may not include the IANA zone database.
-        sync_day = datetime.now(timezone(timedelta(hours=-6))).date()
+        sync_day = local_now.date()
         day_start = datetime.combine(sync_day, time.min)
         day_end = day_start + timedelta(days=1)
         by_pin = {str(getattr(u, "user_id", "")).strip(): u for u in terminal_users}
@@ -181,7 +185,7 @@ def main(actor_id: int | None, scheduled: bool) -> int:
             f"fecha local {sync_day.isoformat()}; checadas hoy en reloj {today_marks}; "
             f"checadas nuevas en SQL {imported_marks}; ya existentes {skipped_marks}; "
             f"de otra fecha descartadas {skipped_old_marks}; "
-            f"sin empleado asociado {unmatched_marks}."
+            f"sin empleado asociado {unmatched_marks}; {clock_status}."
             )
             audit(cursor, "SYNC_OK", result_text, actor_id)
             cursor.execute("UPDATE dbo.rh_sync_config SET last_run_at=SYSUTCDATETIME(), next_run_at=CASE WHEN auto_enabled=1 THEN DATEADD(minute, interval_minutes, SYSUTCDATETIME()) ELSE NULL END WHERE id=1")
