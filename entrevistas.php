@@ -76,7 +76,7 @@ try {
             }
         } elseif ($tab === 'vacantes' && $selectedId && in_array($action, ['close', 'reopen'], true)) {
             $vacancy = recruiting_row($pdo, 'rh_vacantes', (string)$selectedId, true);
-            $dates = $action === 'reopen' ? recruiting_reopen_dates(date('Y-m-d')) : [];
+            $dates = $action === 'reopen' ? recruiting_reopen_dates(date('Y-m-d'), recruiting_computed_columns($pdo, 'rh_vacantes')) : [];
             recruiting_open_period($pdo, (string)$selectedId, $vacancy, $action === 'reopen', $dates);
         } elseif ($tab === 'entrevistas' && $action === 'save') {
             $data = recruiting_input(INTERVIEW_FIELDS);
@@ -344,8 +344,14 @@ if ($selected && $tab === 'vacantes') {
 <form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <?php if ($closed): ?>
 <label>Fecha de reapertura<input type="date" name="fecha_inicio" value="<?=h($_POST['fecha_inicio'] ?? date('Y-m-d'))?>" max="<?=h(date('Y-m-d'))?>" required></label>
+<?php if (!isset($vacancyComputed['fecha_requisicion'])): ?>
 <label>Fecha de requisición<input type="date" name="fecha_requisicion" value="<?=h(($_POST['action'] ?? '') === 'reopen' ? ($_POST['fecha_requisicion'] ?? '') : '')?>"></label>
+<?php endif; ?>
+<?php if (isset($vacancyComputed['fecha_vencimiento'])): ?>
+<p class="hint">ADMP24 calcula el vencimiento previsto.</p>
+<?php else: ?>
 <label>Vencimiento previsto<input type="date" name="fecha_vencimiento" value="<?=h(($_POST['action'] ?? '') === 'reopen' ? ($_POST['fecha_vencimiento'] ?? '') : '')?>"></label>
+<?php endif; ?>
 <?php elseif (!in_array(null, array_column($periods, 'fecha_cierre'), true)): ?>
 <button type="submit" name="action" value="register_period">Registrar periodo abierto</button>
 <?php endif; ?>

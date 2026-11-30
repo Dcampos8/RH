@@ -31,7 +31,7 @@ Ejecuta `sql/seniority_permissions.sql` en CHECADOR y asigna **Consultar y expor
 
 Ejecuta `sql/interviews.sql` y asigna consulta o gestión desde **Configuración → Permisos**. La gestión incluye consulta. En el seguimiento de una entrevista se puede cambiar el estatus y guardar un comentario en la misma operación. La bitácora muestra estatus anterior, nuevo, fecha y usuario cuando está disponible. Si el módulo ya estaba instalado, vuelve a ejecutar `sql/interviews.sql` para agregar las columnas de usuario. La cuenta SQL de ADMP24 requiere lectura y escritura en `rh_entrevistas`, `rh_entrevistas_comentarios`, `rh_entrevistas_log`, `rh_vacantes` y `rh_vacante_periodos`.
 
-Al cerrar una vacante se guarda una copia de sus datos en el periodo correspondiente. Al reabrirla se solicita la fecha de reapertura y se pueden indicar nuevas fechas de requisición y vencimiento previsto. El periodo anterior conserva sus fechas reales de apertura y cierre. Las entrevistas antiguas quedan disponibles y se pueden vincular manualmente a un periodo. Los periodos antiguos sin copia conservan sus fechas.
+Al cerrar una vacante se guarda una copia de sus datos en el periodo correspondiente. Al reabrirla se solicita la fecha de reapertura y se pueden indicar nuevas fechas de requisición y vencimiento previsto cuando sean editables en ADMP24. El periodo anterior conserva sus fechas reales de apertura y cierre. Las entrevistas antiguas quedan disponibles y se pueden vincular manualmente a un periodo. Los periodos antiguos sin copia conservan sus fechas.
 
 ## Horas extras
 

@@ -129,21 +129,21 @@ function recruiting_row(PDO $pdo, string $table, string $id, bool $lock = false)
     return $row;
 }
 
-function recruiting_reopen_dates(string $today): array
+function recruiting_reopen_dates(string $today, array $computed): array
 {
-    $dates = recruiting_input([
+    $dates = recruiting_input(array_diff_key([
         'fecha_inicio' => ['Fecha de reapertura', 'date', true],
         'fecha_requisicion' => VACANCY_FIELDS['fecha_requisicion'],
         'fecha_vencimiento' => VACANCY_FIELDS['fecha_vencimiento'],
-    ]);
+    ], $computed));
     $start = $dates['fecha_inicio'];
     if ($start > $today) {
         throw new InvalidArgumentException('La fecha de reapertura debe ser hoy o anterior.');
     }
-    if ($dates['fecha_requisicion'] !== null && $dates['fecha_requisicion'] > $start) {
+    if (isset($dates['fecha_requisicion']) && $dates['fecha_requisicion'] > $start) {
         throw new InvalidArgumentException('La fecha de requisición debe ser anterior o igual a la reapertura.');
     }
-    if ($dates['fecha_vencimiento'] !== null && $dates['fecha_vencimiento'] < $start) {
+    if (isset($dates['fecha_vencimiento']) && $dates['fecha_vencimiento'] < $start) {
         throw new InvalidArgumentException('El vencimiento previsto debe ser posterior o igual a la reapertura.');
     }
     return $dates;
@@ -181,9 +181,16 @@ function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reop
             ]);
         }
         recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => $dates['fecha_inicio']]);
-        $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Abierta', fecha_cierre = NULL,
-            fecha_requisicion = ?, fecha_vencimiento = ? WHERE id = ?")
-            ->execute([$dates['fecha_requisicion'], $dates['fecha_vencimiento'], $id]);
+        $set = ["estatus = 'Abierta'", 'fecha_cierre = NULL'];
+        $params = [];
+        foreach (['fecha_requisicion', 'fecha_vencimiento'] as $column) {
+            if (array_key_exists($column, $dates)) {
+                $set[] = "[$column] = ?";
+                $params[] = $dates[$column];
+            }
+        }
+        $pdo->prepare('UPDATE dbo.rh_vacantes SET ' . implode(', ', $set) . ' WHERE id = ?')
+            ->execute([...$params, $id]);
         return;
     }
     $now = date('Y-m-d H:i:s');
