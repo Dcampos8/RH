@@ -11,6 +11,7 @@ $catalog = permission_catalog();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
 $users = [];
+$anniversariesReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'anniversaries_view')")->fetchColumn();
 $overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_review') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_periods') IS NOT NULL
@@ -73,6 +74,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 unset($values['overtime_capture'], $values['overtime_review'], $values['overtime_periods']);
             }
 
+            if (!$anniversariesReady) {
+                unset($values['anniversaries_view']);
+            }
+
             $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WHERE user_id = ?');
             $existing->execute([$selectedId]);
             $fields = array_keys($values);
@@ -124,7 +129,11 @@ $branding = branding_settings($pdo);
 <?php foreach (['settings_manage', 'platform_users_manage'] as $key): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
 <?php endforeach; ?>
-</div></section><section class="card"><h2>Módulo Notificaciones legales</h2><div class="permission-grid"><?php foreach (['legal_notifications_view', 'legal_notifications_manage'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small>Da acceso a la consulta; la casilla de administración permite capturar, editar y eliminar.</small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Módulo Horas extras</h2>
+</div></section><section class="card"><h2>Módulo Notificaciones legales</h2><div class="permission-grid"><?php foreach (['legal_notifications_view', 'legal_notifications_manage'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small>Da acceso a la consulta; la casilla de administración permite capturar, editar y eliminar.</small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Cumpleaños y aniversarios</h2>
+<?php if ($anniversariesReady): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[anniversaries_view]" value="1" <?=$permissions['anniversaries_view'] ? 'checked' : ''?>><strong><?=h($catalog['anniversaries_view'])?></strong></label>
+<?php else: ?><p class="hint">Ejecuta sql/anniversaries_permissions.sql para habilitar este permiso.</p><?php endif; ?>
+</section><section class="card"><h2>Módulo Horas extras</h2>
 <?php if ($overtimeReady): ?><div class="permission-grid">
 <?php foreach (['overtime_capture', 'overtime_review', 'overtime_periods'] as $key): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>

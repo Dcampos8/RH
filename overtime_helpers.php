@@ -7,7 +7,7 @@ function overtime_departments(): array
         ->fetchAll(PDO::FETCH_KEY_PAIR);
 }
 
-function overtime_employees(int $departmentId): array
+function overtime_employee_columns(bool $qualified = false): array
 {
     $configPath = __DIR__ . '/config.php';
     $config = require is_file($configPath) ? $configPath : __DIR__ . '/config.example.php';
@@ -20,11 +20,17 @@ function overtime_employees(int $departmentId): array
         if (!is_string($column) || !preg_match('/^[a-zA-Z_][a-zA-Z_0-9]*$/D', $column)) {
             throw new RuntimeException('Configuración de columnas de empleados inválida.');
         }
-        $columns[] = '[' . $column . ']';
+        $columns[] = ($qualified ? 'e.' : '') . '[' . $column . ']';
     }
     $id = array_shift($columns);
     $parts = array_map(static fn(string $column): string => "COALESCE(NULLIF(LTRIM(RTRIM($column)), '') + N' ', N'')", $columns);
     $name = 'LTRIM(RTRIM(' . implode(' + ', $parts) . '))';
+    return [$id, $name];
+}
+
+function overtime_employees(int $departmentId): array
+{
+    [$id, $name] = overtime_employee_columns();
     $stmt = db_admp24()->prepare(
         "SELECT $id, $name FROM dbo.cat_empleados WHERE id_departamento = ? AND estatus = 'A' ORDER BY 2, 1"
     );

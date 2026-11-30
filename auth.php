@@ -49,6 +49,7 @@ function permission_catalog(): array
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
         'overtime_review' => 'Revisar horas extras de todos los departamentos',
         'overtime_periods' => 'Programar semanas de captura',
+        'anniversaries_view' => 'Consultar cumpleaños y aniversarios laborales',
         'legal_notifications_view' => 'Acceder al módulo Notificaciones legales (consulta)',
         'legal_notifications_manage' => 'Capturar, editar y eliminar notificaciones legales',
     ];
@@ -116,6 +117,7 @@ function default_user_route(): string
         'platform_users_manage' => 'users.php',
         'settings_manage' => 'settings.php',
         'legal_notifications_view' => 'notificaciones_legales.php',
+        'anniversaries_view' => 'aniversarios.php',
         'overtime_capture' => 'horas_extras.php',
         'overtime_review' => 'horas_extras.php',
         'overtime_periods' => 'horas_extras.php',

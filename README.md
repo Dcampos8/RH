@@ -17,6 +17,10 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 
 El módulo **Notificaciones legales** es una pestaña independiente y usa la misma instancia y credenciales SQL configuradas para CHECADOR; solo cambia la base destino a `ADMP24`. Si hace falta, define `ADMP24_DSN` o `dsn_admp24` conservando el mismo servidor, usuario y contraseña. Permite capturar, editar y eliminar registros, buscar en la lista y consultar el historial general o por expediente. Cada alta, edición y eliminación genera una versión con los datos antes/después, usuario, fecha UTC y motivo opcional. El historial conserva incluso los registros eliminados y bloquea `UPDATE`/`DELETE`.
 
+## Cumpleaños y aniversarios
+
+Ejecuta `sql/anniversaries_permissions.sql` en CHECADOR y habilita **Consultar cumpleaños y aniversarios laborales** desde **Administración → Permisos**. El módulo consulta empleados activos de ADMP24 y usa las mismas columnas de nombre configuradas para Horas extras. Los cumpleaños muestran día y mes obtenidos del RFC. Los aniversarios muestran día, mes y años cumplidos durante el año actual según `fecha_ingreso_t`. Las fechas inválidas se omiten.
+
 ## Horas extras
 
 Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con hojas por semana y departamento y hasta 12 empleados por hoja. El servidor PHP requiere las extensiones `zip` y `dom` y permiso de escritura en su directorio temporal.

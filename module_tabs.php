@@ -32,6 +32,9 @@ function render_module_tabs(string $activeModule): void
         <?php if (has_permission('settings_manage')): ?>
             <a role="tab" class="<?=$activeModule === 'settings' ? 'is-active' : ''?>" href="settings.php" <?=$activeModule === 'settings' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Configuración</a>
         <?php endif; ?>
+        <?php if (has_permission('anniversaries_view')): ?>
+            <a role="tab" class="<?=$activeModule === 'anniversaries' ? 'is-active' : ''?>" href="aniversarios.php" <?=$activeModule === 'anniversaries' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Cumpleaños y aniversarios</a>
+        <?php endif; ?>
         <?php if (is_admin_user()): ?>
             <a role="tab" class="<?=$activeModule === 'admin' ? 'is-active' : ''?>" href="permisos.php" <?=$activeModule === 'admin' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Administración</a>
         <?php endif; ?>
