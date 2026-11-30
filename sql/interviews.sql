@@ -17,3 +17,8 @@ IF COL_LENGTH(N'dbo.rh_entrevistas_log', N'rh_usuario') IS NULL
 IF COL_LENGTH(N'dbo.rh_entrevistas_comentarios', N'rh_usuario') IS NULL
     ALTER TABLE dbo.rh_entrevistas_comentarios ADD rh_usuario nvarchar(100) NULL;
 GO
+IF COL_LENGTH(N'dbo.rh_vacante_periodos', N'rh_plazo_dias') IS NULL
+    ALTER TABLE dbo.rh_vacante_periodos ADD rh_plazo_dias int NULL CHECK (rh_plazo_dias BETWEEN 1 AND 3650);
+IF COL_LENGTH(N'dbo.rh_vacante_periodos', N'rh_vencimiento') IS NULL
+    ALTER TABLE dbo.rh_vacante_periodos ADD rh_vencimiento date NULL;
+GO

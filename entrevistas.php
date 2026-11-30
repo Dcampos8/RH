@@ -21,6 +21,7 @@ $interviewListParams = array_filter(['q' => $search, 'periodo' => $periodFilter 
 $error = '';
 $rows = $periods = $notes = $history = $options = [];
 $vacancyComputed = [];
+$vacancyDeadlineFields = array_fill_keys(['dias_para_cubrir', 'fecha_vencimiento'], true);
 $selected = null;
 $pdo = null;
 $writeStep = '';
@@ -45,15 +46,17 @@ try {
         $at = date('Y-m-d H:i:s');
         $pdo->beginTransaction();
         if ($tab === 'vacantes' && $action === 'save') {
-            $vacancyFields = array_diff_key(VACANCY_FIELDS, recruiting_computed_columns($pdo, 'rh_vacantes'));
+            $vacancyFields = array_diff_key(VACANCY_FIELDS, recruiting_computed_columns($pdo, 'rh_vacantes'), $vacancyDeadlineFields);
             $data = recruiting_input($vacancyFields);
             if (!$selectedId) {
+                $start = date('Y-m-d');
+                $deadline = recruiting_period_deadline($start, $_POST['rh_plazo_dias'] ?? null);
                 $selectedId = (int)recruiting_insert($pdo, 'rh_vacantes', $data + [
                     'estatus' => 'Abierta', 'fecha_creacion' => date('Y-m-d'),
                 ]);
                 recruiting_insert($pdo, 'rh_vacante_periodos', [
-                    'id_vacante' => $selectedId, 'fecha_inicio' => date('Y-m-d H:i:s'),
-                ]);
+                    'id_vacante' => $selectedId, 'fecha_inicio' => $start,
+                ] + $deadline);
             } else {
                 recruiting_row($pdo, 'rh_vacantes', (string)$selectedId, true);
                 $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
@@ -224,7 +227,8 @@ if ($pdo !== null) {
     }
 }
 
-$schema = $tab === 'vacantes' ? VACANCY_FIELDS : INTERVIEW_FIELDS;
+$schema = $tab === 'vacantes' ? array_diff_key(VACANCY_FIELDS, $vacancyDeadlineFields) : INTERVIEW_FIELDS;
+$latestPeriod = $periods[0] ?? [];
 $showRecord = $selected || ($canManage && !$selectedId && isset($_GET['nuevo']));
 $closeQuery = ['tab' => $tab] + ($tab === 'entrevistas'
     ? $interviewListParams + ['pagina' => $page]
@@ -332,6 +336,9 @@ if ($selected && $tab === 'vacantes') {
 <?php endforeach; ?></select></label>
 <?php endif; ?>
 <?php endif; ?>
+<?php if ($tab === 'vacantes' && !$selected): ?>
+<label>Días para cubrir (sin domingos)<input type="number" name="rh_plazo_dias" min="1" max="3650" value="<?=h($_POST['rh_plazo_dias'] ?? '')?>" required></label>
+<?php endif; ?>
 <?php foreach (array_intersect_key($schema, $vacancyComputed) as $key => [$label]): ?>
 <p><?=h($label)?> <strong><?=h($selected[$key] ?? 'Automático')?></strong></p>
 <?php endforeach; ?>
@@ -340,6 +347,10 @@ if ($selected && $tab === 'vacantes') {
 <?php else: ?>
 <dl><?php foreach ($schema as $field => [$label]): ?><dt><?=h($label)?></dt><dd><?=h($selected[$field] ?? '—')?></dd><?php endforeach; ?></dl>
 <?php endif; ?>
+<?php if ($selected && $tab === 'vacantes'): ?>
+<p>Plazo del último periodo <strong><?=h($latestPeriod['rh_plazo_dias'] ?? $selected['dias_para_cubrir'] ?? '—')?></strong>
+· Vencimiento previsto <strong><?=h($latestPeriod['rh_vencimiento'] ?? $selected['fecha_vencimiento'] ?? '—')?></strong></p>
+<?php endif; ?>
 <?php if ($selected && $tab === 'vacantes' && $canManage): ?>
 <form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <?php if ($closed): ?>
@@ -347,11 +358,7 @@ if ($selected && $tab === 'vacantes') {
 <?php if (!isset($vacancyComputed['fecha_requisicion'])): ?>
 <label>Fecha de requisición<input type="date" name="fecha_requisicion" value="<?=h(($_POST['action'] ?? '') === 'reopen' ? ($_POST['fecha_requisicion'] ?? '') : '')?>"></label>
 <?php endif; ?>
-<?php if (isset($vacancyComputed['fecha_vencimiento'])): ?>
-<p class="hint">ADMP24 calcula el vencimiento previsto.</p>
-<?php else: ?>
-<label>Vencimiento previsto<input type="date" name="fecha_vencimiento" value="<?=h(($_POST['action'] ?? '') === 'reopen' ? ($_POST['fecha_vencimiento'] ?? '') : '')?>"></label>
-<?php endif; ?>
+<label>Días para cubrir (sin domingos)<input type="number" name="rh_plazo_dias" min="1" max="3650" value="<?=h(($_POST['action'] ?? '') === 'reopen' ? ($_POST['rh_plazo_dias'] ?? '') : '')?>" required></label>
 <?php elseif (!in_array(null, array_column($periods, 'fecha_cierre'), true)): ?>
 <button type="submit" name="action" value="register_period">Registrar periodo abierto</button>
 <?php endif; ?>
@@ -373,6 +380,9 @@ Abierta desde el <?=h($opened->format('d/m/Y'))?>
 <?php endif; ?>
 · <?=h($period['entrevistas'])?> entrevistas
 </summary>
+<?php if (isset($period['rh_vencimiento'])): ?>
+<p>Plazo de <?=h($period['rh_plazo_dias'])?> días sin domingos · Vencimiento previsto <?=h((new DateTimeImmutable((string)$period['rh_vencimiento']))->format('d/m/Y'))?></p>
+<?php endif; ?>
 <p><a href="entrevistas.php?periodo=<?=h($period['id'])?>">Consultar entrevistas del periodo</a></p>
 <?php $snapshot = json_decode((string)$period['rh_datos_cierre'], true); ?>
 <?php if (is_array($snapshot)): ?>

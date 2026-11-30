@@ -129,12 +129,28 @@ function recruiting_row(PDO $pdo, string $table, string $id, bool $lock = false)
     return $row;
 }
 
+function recruiting_period_deadline(string $start, mixed $input): array
+{
+    $days = filter_var($input, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 3650]]);
+    if ($days === false) {
+        throw new InvalidArgumentException('Ingresa un plazo de 1 a 3650 días para cubrir la vacante.');
+    }
+    $deadline = new DateTimeImmutable($start);
+    $remaining = $days;
+    while ($remaining > 0) {
+        $deadline = $deadline->modify('+1 day');
+        if ($deadline->format('N') !== '7') {
+            --$remaining;
+        }
+    }
+    return ['rh_plazo_dias' => $days, 'rh_vencimiento' => $deadline->format('Y-m-d')];
+}
+
 function recruiting_reopen_dates(string $today, array $computed): array
 {
     $dates = recruiting_input(array_diff_key([
         'fecha_inicio' => ['Fecha de reapertura', 'date', true],
         'fecha_requisicion' => VACANCY_FIELDS['fecha_requisicion'],
-        'fecha_vencimiento' => VACANCY_FIELDS['fecha_vencimiento'],
     ], $computed));
     $start = $dates['fecha_inicio'];
     if ($start > $today) {
@@ -143,10 +159,7 @@ function recruiting_reopen_dates(string $today, array $computed): array
     if (isset($dates['fecha_requisicion']) && $dates['fecha_requisicion'] > $start) {
         throw new InvalidArgumentException('La fecha de requisición debe ser anterior o igual a la reapertura.');
     }
-    if (isset($dates['fecha_vencimiento']) && $dates['fecha_vencimiento'] < $start) {
-        throw new InvalidArgumentException('El vencimiento previsto debe ser posterior o igual a la reapertura.');
-    }
-    return $dates;
+    return $dates + recruiting_period_deadline($start, $_POST['rh_plazo_dias'] ?? null);
 }
 
 function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reopen, array $dates = []): void
@@ -180,14 +193,15 @@ function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reop
                 'rh_datos_cierre' => json_encode($vacancy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             ]);
         }
-        recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => $dates['fecha_inicio']]);
+        recruiting_insert($pdo, 'rh_vacante_periodos', [
+            'id_vacante' => $id, 'fecha_inicio' => $dates['fecha_inicio'],
+            'rh_plazo_dias' => $dates['rh_plazo_dias'], 'rh_vencimiento' => $dates['rh_vencimiento'],
+        ]);
         $set = ["estatus = 'Abierta'", 'fecha_cierre = NULL'];
         $params = [];
-        foreach (['fecha_requisicion', 'fecha_vencimiento'] as $column) {
-            if (array_key_exists($column, $dates)) {
-                $set[] = "[$column] = ?";
-                $params[] = $dates[$column];
-            }
+        if (array_key_exists('fecha_requisicion', $dates)) {
+            $set[] = '[fecha_requisicion] = ?';
+            $params[] = $dates['fecha_requisicion'];
         }
         $pdo->prepare('UPDATE dbo.rh_vacantes SET ' . implode(', ', $set) . ' WHERE id = ?')
             ->execute([...$params, $id]);
@@ -199,6 +213,9 @@ function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reop
     }
     $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Cerrada', fecha_cierre = ? WHERE id = ?")->execute([substr($now, 0, 10), $id]);
     $updated = recruiting_row($pdo, 'rh_vacantes', $id);
+    $period = recruiting_row($pdo, 'rh_vacante_periodos', (string)$open);
+    $updated['dias_para_cubrir'] = $period['rh_plazo_dias'] ?? $updated['dias_para_cubrir'];
+    $updated['fecha_vencimiento'] = $period['rh_vencimiento'] ?? $updated['fecha_vencimiento'];
     $snapshot = json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $pdo->prepare('UPDATE dbo.rh_vacante_periodos SET fecha_cierre = ?, rh_datos_cierre = ? WHERE id = ?')
         ->execute([$now, $snapshot, $open]);
