@@ -92,14 +92,23 @@ SQL;
         $at = new DateTimeImmutable((string)$record['punch_time']);
         $previousKey = $record['emp_id'] . '|' . $at->modify('-1 day')->format('Y-m-d');
         $previousEntry = $groups[$previousKey][0] ?? null;
-        if ($previousEntry !== null && belongs_to_previous_night_shift($at, $record, $previousEntry)) {
-            $groups[$previousKey][] = $record;
-            continue;
+        $previousStart = $record['inicio_anterior'] ?? $record['hora_inicio'] ?? '';
+        $previousEnd = $record['fin_anterior'] ?? $record['hora_fin'] ?? '';
+        if ($previousEntry !== null) {
+            // A weekend or assignment change can leave the prior evening without a schedule.
+            if (empty($previousEntry['hora_inicio']) || empty($previousEntry['hora_fin'])) {
+                $previousEntry['hora_inicio'] = $previousStart;
+                $previousEntry['hora_fin'] = $previousEnd;
+                $previousEntry['shift_name'] = $record['turno_anterior'] ?? $record['shift_name'];
+            }
+            if (belongs_to_previous_night_shift($at, $record, $previousEntry)) {
+                $groups[$previousKey][0] = $previousEntry;
+                $groups[$previousKey][] = $record;
+                continue;
+            }
         }
 
         $key = $record['emp_id'] . '|' . $record['fecha'];
-        $previousStart = $record['inicio_anterior'] ?? $record['hora_inicio'] ?? '';
-        $previousEnd = $record['fin_anterior'] ?? $record['hora_fin'] ?? '';
         if (!isset($groups[$key]) && $previousEnd !== '' && $previousEnd < $previousStart
             && is_night_shift_exit_time($at, $record['hora_inicio'] ?? null, $previousEnd)) {
             $record['solo_salida'] = true;
