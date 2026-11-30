@@ -82,6 +82,12 @@ SQL;
 
     $groups = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
+        [$record['hora_inicio'], $record['hora_fin']] = attendance_shift_times(
+            $record['shift_name'] ?? null, $record['hora_inicio'] ?? null, $record['hora_fin'] ?? null
+        );
+        [$record['inicio_anterior'], $record['fin_anterior']] = attendance_shift_times(
+            $record['turno_anterior'] ?? null, $record['inicio_anterior'] ?? null, $record['fin_anterior'] ?? null
+        );
         $at = new DateTimeImmutable((string)$record['punch_time']);
         $previousKey = $record['emp_id'] . '|' . $at->modify('-1 day')->format('Y-m-d');
         $previousEntry = $groups[$previousKey][0] ?? null;

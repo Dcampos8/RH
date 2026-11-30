@@ -11,6 +11,20 @@ function calculate_late_minutes(DateTimeImmutable $firstPunch, string $date, ?st
     return $secondsAfterGrace < 60 ? 0 : intdiv($secondsAfterGrace, 60);
 }
 
+function attendance_shift_times(?string $name, ?string $start, ?string $end): array
+{
+    // Some legacy overnight shifts are named with their local clock range.
+    // Use that range when it explicitly identifies an overnight shift.
+    if (preg_match('/^\s*((?:[01]?[0-9]|2[0-3]):[0-5][0-9])\s*[-–—]\s*((?:[01]?[0-9]|2[0-3]):[0-5][0-9])\s*$/u', (string)$name, $match)) {
+        $namedStart = str_pad($match[1], 5, '0', STR_PAD_LEFT);
+        $namedEnd = str_pad($match[2], 5, '0', STR_PAD_LEFT);
+        if ($namedEnd < $namedStart) {
+            return [$namedStart . ':00', $namedEnd . ':00'];
+        }
+    }
+    return [$start, $end];
+}
+
 function belongs_to_previous_night_shift(DateTimeImmutable $punch, array $record, array $previousEntry): bool
 {
     $start = $previousEntry['hora_inicio'] ?? '';
