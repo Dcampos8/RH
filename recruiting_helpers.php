@@ -76,7 +76,7 @@ function recruiting_input(array $fields): array
     return $result;
 }
 
-function recruiting_insert(PDO $pdo, string $table, array $data): string
+function recruiting_insert(PDO $pdo, string $table, array $data, bool $returnId = true): string
 {
     // All table and column identifiers come from the module, never from requests.
     $identity = (int)$pdo->query("SELECT COLUMNPROPERTY(OBJECT_ID(N'dbo.$table'), 'id', 'IsIdentity')")->fetchColumn();
@@ -85,6 +85,12 @@ function recruiting_insert(PDO $pdo, string $table, array $data): string
     }
     $columns = implode(', ', array_map(static fn(string $column): string => '[' . $column . ']', array_keys($data)));
     $values = implode(', ', array_fill(0, count($data), '?'));
+    if (!$returnId) {
+        $stmt = $pdo->prepare("INSERT INTO dbo.$table ($columns) VALUES ($values)");
+        $stmt->execute(array_values($data));
+        $stmt->closeCursor();
+        return '';
+    }
     $stmt = $pdo->prepare("DECLARE @inserted TABLE (id bigint);
         INSERT INTO dbo.$table ($columns) OUTPUT INSERTED.id INTO @inserted VALUES ($values);
         SELECT id FROM @inserted;");
@@ -193,29 +199,39 @@ function recruiting_comment_input(bool $required): ?string
     return $text;
 }
 
+function recruiting_history_author(PDO $pdo, string $table, string $actor): array
+{
+    $stmt = $pdo->query("SELECT COL_LENGTH(N'dbo.$table', N'rh_usuario')");
+    $available = (bool)$stmt->fetchColumn();
+    $stmt->closeCursor();
+    return $available ? ['rh_usuario' => $actor] : [];
+}
+
 function recruiting_record_changes(PDO $pdo, int $id, array $old, array $new, string $actor, string $at): void
 {
+    $author = null;
     foreach ($new as $key => $value) {
         if ((string)$value === (string)($old[$key] ?? null)) {
             continue;
         }
+        $author ??= recruiting_history_author($pdo, 'rh_entrevistas_log', $actor);
         recruiting_insert($pdo, 'rh_entrevistas_log', [
             'id_aspirante' => $id,
             'campo_cambiado' => $key,
             'valor_anterior' => $old[$key] ?? null,
             'valor_nuevo' => $value,
             'fecha_movimiento' => $at,
-            'rh_usuario' => $actor,
-        ]);
+        ] + $author, false);
     }
 }
 
 function recruiting_record_comment(PDO $pdo, int $id, string $comment, string $actor, string $at): void
 {
+    $author = recruiting_history_author($pdo, 'rh_entrevistas_comentarios', $actor);
     recruiting_insert($pdo, 'rh_entrevistas_comentarios', [
         'id_aspirante' => $id, 'comentario' => $comment,
-        'fecha_registro' => $at, 'rh_usuario' => $actor,
-    ]);
+        'fecha_registro' => $at,
+    ] + $author, false);
 }
 
 function recruiting_fields(array $schema, array $values): void

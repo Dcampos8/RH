@@ -125,7 +125,19 @@ try {
         $pdo->rollBack();
     }
     error_log('[Entrevistas] ' . $exception->getMessage());
-    $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : 'No se pudo guardar. Verifica la migración de Entrevistas y los permisos en ADMP24.';
+    $sqlCode = $exception instanceof PDOException ? (int)($exception->errorInfo[1] ?? 0) : 0;
+    $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : match ($sqlCode) {
+        207, 208 => 'Falta una tabla o columna del módulo en ADMP24. Verifica sql/interviews.sql.',
+        229, 230 => 'La cuenta SQL del portal no tiene permiso para guardar o consultar el historial en ADMP24.',
+        2601, 2627 => 'SQL Server detectó un folio duplicado. Recarga y vuelve a intentar.',
+        2628, 8152 => 'Uno de los valores supera la longitud que permite ADMP24.',
+        547 => 'El cambio entra en conflicto con una relación o restricción de ADMP24.',
+        1205 => 'Otro cambio se guardó al mismo tiempo. Vuelve a intentar.',
+        default => 'No se pudo guardar el cambio en ADMP24. El detalle quedó en el registro de errores de PHP.',
+    };
+    if ($sqlCode !== 0 && is_admin_user()) {
+        $error .= ' Código SQL Server: ' . $sqlCode . '.';
+    }
 }
 
 if ($pdo !== null) {
