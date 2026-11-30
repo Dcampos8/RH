@@ -23,6 +23,7 @@ $departmentId = null;
 $department = null;
 $employees = [];
 $rows = [];
+$historyLoaded = false;
 $schedules = [];
 $errors = [];
 $range = null;
@@ -151,7 +152,7 @@ try {
         if ($from > $to || $from->diff($to)->days > 366) {
             throw new InvalidArgumentException('Selecciona un rango de hasta 367 días.');
         }
-        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
+        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
@@ -166,11 +167,7 @@ try {
         $stmt = $pdo->prepare($sql . ' ORDER BY fecha DESC, id DESC');
         $stmt->execute($args);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        if (($_GET['exportar'] ?? '') === 'excel') {
-            require_once __DIR__ . '/overtime_report.php';
-            overtime_report_download($rows, $from, $to);
-            exit;
-        }
+        $historyLoaded = true;
     }
 } catch (InvalidArgumentException $exception) {
     $errors[] = $exception->getMessage();
@@ -178,6 +175,19 @@ try {
     error_log($exception->getMessage());
     $errors[] = 'No se pudo consultar H_EXTRAS. Verifica la migración y la conexión con SQL Server.';
 }
+if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
+    try {
+        require_once __DIR__ . '/overtime_report.php';
+        overtime_report_download($rows, $from, $to);
+        exit;
+    } catch (RuntimeException $exception) {
+        $errors[] = $exception->getMessage();
+    } catch (Throwable $exception) {
+        error_log('Exportación de horas extras: ' . $exception->getMessage());
+        $errors[] = 'No se pudo generar el archivo Excel. Consulta el registro de errores de PHP.';
+    }
+}
+
 ?>
 <!doctype html>
 <html lang="es">

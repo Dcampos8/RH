@@ -31,7 +31,15 @@ function overtime_report_cell(DOMElement $cell, string|float $value): void
 function overtime_report_download(array $rows, DateTimeImmutable $from, DateTimeImmutable $to): void
 {
     if (!$rows) {
-        throw new InvalidArgumentException('No hay registros para exportar en las fechas seleccionadas.');
+        throw new RuntimeException('No hay registros para exportar en las fechas seleccionadas.');
+    }
+    if (!extension_loaded('zip') || !extension_loaded('dom')) {
+        throw new RuntimeException('Para descargar Excel, habilita las extensiones zip y dom en el PHP del servidor web.');
+    }
+    $templatePath = __DIR__ . '/assets/overtime-report.xlsx';
+    $templateBytes = @file_get_contents($templatePath);
+    if ($templateBytes === false) {
+        throw new RuntimeException('No se encuentra la plantilla assets/overtime-report.xlsx o PHP no tiene permiso para leerla.');
     }
     $groups = [];
     foreach (array_reverse($rows) as $row) {
@@ -46,14 +54,13 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
     }
     ksort($groups);
 
-    $temp = tempnam(sys_get_temp_dir(), 'rh-overtime-');
+    $temp = @tempnam(sys_get_temp_dir(), 'rh-overtime-');
     if ($temp === false) {
-        throw new RuntimeException('No se pudo preparar el reporte.');
+        throw new RuntimeException('PHP no pudo crear el archivo temporal de Excel. Revisa los permisos del directorio temporal.');
     }
     try {
         $zip = new ZipArchive();
-        $templateBytes = file_get_contents(__DIR__ . '/assets/overtime-report.xlsx');
-        if ($templateBytes === false || file_put_contents($temp, $templateBytes) !== strlen($templateBytes)
+        if (@file_put_contents($temp, $templateBytes) !== strlen($templateBytes)
             || $zip->open($temp) !== true) {
             throw new RuntimeException('No se pudo abrir la plantilla del reporte.');
         }
@@ -146,8 +153,9 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
         $zip->addFromString('xl/workbook.xml', $workbook->saveXML());
         $zip->addFromString('xl/_rels/workbook.xml.rels', $relations->saveXML());
         $zip->addFromString('[Content_Types].xml', $types->saveXML());
-        if (!$zip->close()) {
-            throw new RuntimeException('No se pudo guardar el reporte de Excel.');
+        if (!@$zip->close()) {
+            error_log('Exportación de horas extras: ' . $zip->getStatusString());
+            throw new RuntimeException('PHP no pudo guardar el archivo Excel. Revisa los permisos de escritura y reemplazo en el directorio temporal.');
         }
         $filename = 'TV-PG-7.1.2-R04_' . $from->format('Y-m-d') . '_al_' . $to->format('Y-m-d') . '.xlsx';
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
