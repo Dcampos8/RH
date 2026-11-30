@@ -151,7 +151,7 @@ try {
         if ($from > $to || $from->diff($to)->days > 366) {
             throw new InvalidArgumentException('Selecciona un rango de hasta 367 días.');
         }
-        $sql = 'SELECT id, fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
+        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
@@ -162,6 +162,11 @@ try {
         $stmt = $pdo->prepare($sql . ' ORDER BY fecha DESC, id DESC');
         $stmt->execute($args);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (($_GET['exportar'] ?? '') === 'excel') {
+            require_once __DIR__ . '/overtime_report.php';
+            overtime_report_download($rows, $from, $to);
+            exit;
+        }
     }
 } catch (InvalidArgumentException $exception) {
     $errors[] = $exception->getMessage();
@@ -245,6 +250,7 @@ try {
 <label>Desde<input type="date" name="desde" value="<?=h($reviewFrom)?>" required></label>
 <label>Hasta<input type="date" name="hasta" value="<?=h($reviewTo)?>" required></label>
 <button type="submit">Consultar</button>
+<button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
 <?php if ($rows): ?>
 <div class="table-wrap"><table>

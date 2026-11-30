@@ -19,6 +19,8 @@ El módulo **Notificaciones legales** es una pestaña independiente y usa la mis
 
 ## Horas extras
 
+Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con hojas por semana y departamento y hasta 12 empleados por hoja. El servidor PHP requiere las extensiones `zip` y `dom`, y permiso de escritura en su directorio temporal.
+
 1. Después de instalar la tabla de permisos del portal, ejecuta `sql/overtime.sql` en la instancia SQL Server que contiene CHECADOR y H_EXTRAS. La cuenta SQL de CHECADOR requiere lectura y escritura en `H_EXTRAS.dbo.horas_extras` y `H_EXTRAS.dbo.rh_overtime_windows`. La conexión ADMP24 requiere lectura de `dbo.cat_empleados` y `dbo.cat_departamentos`.
 2. Confirma los nombres de las columnas del catálogo ADMP24. Por defecto se usa `cat_empleados.id_empleado` y `cat_empleados.nombre`. Si difieren, configura `overtime_employee_id_column` y `overtime_employee_name_columns` en `config.php`. Esta última clave admite varias columnas, por ejemplo `['nombre', 'apellido_paterno', 'apellido_materno']`.
 3. En **Administración**, habilita **Capturar horas extras** y asigna un departamento de ADMP24 a cada cuenta que capture. Otorga **Revisar horas extras** a RH y **Programar semanas de captura** a las cuentas de Administración que lo necesiten. La cuenta `admin` tiene acceso a revisión y programación.
