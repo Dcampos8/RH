@@ -24,7 +24,7 @@ function build_attendance_report(PDO $pdo, string $from, string $to, array $filt
     $sql = <<<'SQL'
 SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
        COALESCE(d.dept_name, N'') AS departamento,
-       CONVERT(date, p.punch_time) AS fecha,
+       CONVERT(char(10), p.punch_time, 23) AS fecha,
        p.punch_time, p.punch_type, p.workstate, p.workcode,
        p.terminal_id, t.terminal_name, s.shift_name,
        CONVERT(time(0), s.shift_start) AS hora_inicio,
@@ -50,15 +50,26 @@ OUTER APPLY (
   ORDER BY assignment.valid_from DESC, assignment.id DESC
 ) AS es
 LEFT JOIN dbo.att_shift AS s ON s.id = COALESCE(dd.shift_ID, es.shift_id)
-WHERE p.punch_time >= :desde AND p.punch_time < DATEADD(day, 1, :hasta)
+WHERE p.punch_time >= :desde AND p.punch_time < :limite
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([':desde' => $start->format('Y-m-d'), ':hasta' => $end->format('Y-m-d')]);
+    // Read one day on either side so a partial date filter does not split a night shift.
+    $stmt->execute([
+        ':desde' => $start->modify('-1 day')->format('Y-m-d'),
+        ':limite' => $end->modify('+2 days')->format('Y-m-d'),
+    ]);
 
     $groups = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $record) {
-        $groups[$record['emp_id'] . '|' . $record['fecha']][] = $record;
+        $at = new DateTimeImmutable((string)$record['punch_time']);
+        $previousKey = $record['emp_id'] . '|' . $at->modify('-1 day')->format('Y-m-d');
+        $previousEntry = $groups[$previousKey][0] ?? null;
+        if ($previousEntry !== null && belongs_to_previous_night_shift($at, $record, $previousEntry)) {
+            $groups[$previousKey][] = $record;
+        } else {
+            $groups[$record['emp_id'] . '|' . $record['fecha']][] = $record;
+        }
     }
 
     $toTime = static fn(array $punches, ?int $index): ?DateTimeImmutable =>
@@ -68,6 +79,9 @@ SQL;
     $departments = [];
     foreach ($groups as $punches) {
         $first = $punches[0];
+        if ($first['fecha'] < $from || $first['fecha'] > $to) {
+            continue;
+        }
         $firstAt = new DateTimeImmutable((string)$first['punch_time']);
         $summary = summarize_attendance_punches($punches);
         $exitAt = $toTime($punches, $summary['exit_index']);

@@ -11,6 +11,34 @@ function calculate_late_minutes(DateTimeImmutable $firstPunch, string $date, ?st
     return $secondsAfterGrace < 60 ? 0 : intdiv($secondsAfterGrace, 60);
 }
 
+function belongs_to_previous_night_shift(DateTimeImmutable $punch, array $record, array $previousEntry): bool
+{
+    $start = $previousEntry['hora_inicio'] ?? '';
+    $end = $previousEntry['hora_fin'] ?? '';
+    if ($start === '' || $end === '' || $end >= $start) {
+        return false;
+    }
+
+    $previousStart = new DateTimeImmutable($previousEntry['fecha'] . ' ' . $start);
+    $entry = new DateTimeImmutable((string)$previousEntry['punch_time']);
+    if ($entry < $previousStart->modify('-4 hours')) {
+        return false;
+    }
+
+    $date = $punch->format('Y-m-d');
+    $expectedEnd = new DateTimeImmutable($date . ' ' . $end);
+    $cutoff = $expectedEnd->modify('+3 hours');
+    if (!empty($record['hora_inicio'])) {
+        $nextStart = new DateTimeImmutable($date . ' ' . $record['hora_inicio']);
+        // When schedules are close together, assign marks to the closer scheduled boundary.
+        if ($nextStart > $expectedEnd) {
+            $midpoint = $expectedEnd->modify('+' . intdiv($nextStart->getTimestamp() - $expectedEnd->getTimestamp(), 2) . ' seconds');
+            $cutoff = min($cutoff, $midpoint);
+        }
+    }
+    return $punch <= $cutoff;
+}
+
 function format_attendance_duration(?int $minutes): string
 {
     if ($minutes === null) return '—';
