@@ -20,6 +20,7 @@ $interviewListParams = array_filter(['q' => $search, 'periodo' => $periodFilter 
     static fn(string $value): bool => $value !== '');
 $error = '';
 $rows = $periods = $notes = $history = $options = [];
+$vacancyComputed = [];
 $selected = null;
 $pdo = null;
 $branding = branding_settings();
@@ -36,7 +37,8 @@ try {
         $at = date('Y-m-d H:i:s');
         $pdo->beginTransaction();
         if ($tab === 'vacantes' && $action === 'save') {
-            $data = recruiting_input(VACANCY_FIELDS);
+            $vacancyFields = array_diff_key(VACANCY_FIELDS, recruiting_computed_columns($pdo, 'rh_vacantes'));
+            $data = recruiting_input($vacancyFields);
             if (!$selectedId) {
                 $selectedId = (int)recruiting_insert($pdo, 'rh_vacantes', $data + [
                     'estatus' => 'Abierta', 'fecha_creacion' => date('Y-m-d'),
@@ -86,8 +88,12 @@ try {
             if (!$selectedId) {
                 $selectedId = (int)recruiting_insert($pdo, 'rh_entrevistas', $data + ['creado_en' => date('Y-m-d H:i:s')]);
             } else {
-                $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
-                $pdo->prepare("UPDATE dbo.rh_entrevistas SET $set WHERE id = ?")->execute([...array_values($data), $selectedId]);
+                $data = array_filter($data, static fn($value, string $column): bool =>
+                    (string)$value !== (string)($previous[$column] ?? null), ARRAY_FILTER_USE_BOTH);
+                if ($data) {
+                    $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
+                    $pdo->prepare("UPDATE dbo.rh_entrevistas SET $set WHERE id = ?")->execute([...array_values($data), $selectedId]);
+                }
                 recruiting_record_changes($pdo, $selectedId, $previous, $data, $actor, $at);
             }
         } elseif ($tab === 'entrevistas' && $selectedId && $action === 'status') {
@@ -127,6 +133,7 @@ try {
     error_log('[Entrevistas] ' . $exception->getMessage());
     $sqlCode = $exception instanceof PDOException ? (int)($exception->errorInfo[1] ?? 0) : 0;
     $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : match ($sqlCode) {
+        271 => 'ADMP24 marcó una columna como calculada o no editable. El administrador puede consultar la columna exacta en el registro de PHP.',
         207, 208 => 'Falta una tabla o columna del módulo en ADMP24. Verifica sql/interviews.sql.',
         229, 230 => 'La cuenta SQL del portal no tiene permiso para guardar o consultar el historial en ADMP24.',
         2601, 2627 => 'SQL Server detectó un folio duplicado. Recarga y vuelve a intentar.',
@@ -143,6 +150,9 @@ try {
 if ($pdo !== null) {
     try {
         if ($tab === 'vacantes') {
+            if ($canManage) {
+                $vacancyComputed = recruiting_computed_columns($pdo, 'rh_vacantes');
+            }
             $stmt = $pdo->prepare('SELECT id, nombre_puesto, departamento, estatus, fecha_creacion FROM dbo.rh_vacantes
                 WHERE nombre_puesto LIKE ? OR departamento LIKE ? ORDER BY fecha_creacion DESC, id DESC');
             $stmt->execute(['%' . $search . '%', '%' . $search . '%']);
@@ -288,7 +298,7 @@ if ($selected && $tab === 'vacantes') {
 <?php if ($canManage): ?>
 <form method="post" class="filters recruiting-fields">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="save">
-<?php recruiting_fields($schema, $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
+<?php recruiting_fields(array_diff_key($schema, $vacancyComputed), $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
     ? array_replace($_POST, ['estatus' => in_array($_POST['estatus'] ?? null, INTERVIEW_STATUSES, true) ? $_POST['estatus'] : ($selected['estatus'] ?? 'Programada')]) : ($selected ?? ($tab === 'vacantes' ? ['numero_posiciones' => 1] : ['fecha_entrevista' => date('Y-m-d'), 'estatus' => 'Programada']))); ?>
 <?php if ($tab === 'entrevistas'): ?>
 <?php if (!empty($selected['rh_periodo_id'])): ?>
@@ -301,6 +311,9 @@ if ($selected && $tab === 'vacantes') {
 <?php endforeach; ?></select></label>
 <?php endif; ?>
 <?php endif; ?>
+<?php foreach (array_intersect_key($schema, $vacancyComputed) as $key => [$label]): ?>
+<p><?=h($label)?> <strong><?=h($selected[$key] ?? 'Automático')?></strong></p>
+<?php endforeach; ?>
 <button type="submit">Guardar</button>
 </form>
 <?php else: ?>

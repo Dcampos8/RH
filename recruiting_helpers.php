@@ -76,11 +76,22 @@ function recruiting_input(array $fields): array
     return $result;
 }
 
+function recruiting_computed_columns(PDO $pdo, string $table): array
+{
+    $stmt = $pdo->prepare('SELECT name FROM sys.computed_columns WHERE object_id = OBJECT_ID(?)');
+    $stmt->execute(['dbo.' . $table]);
+    $columns = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    $stmt->closeCursor();
+    return array_fill_keys($columns, true);
+}
+
 function recruiting_insert(PDO $pdo, string $table, array $data, bool $returnId = true): string
 {
     // All table and column identifiers come from the module, never from requests.
     $identity = (int)$pdo->query("SELECT COLUMNPROPERTY(OBJECT_ID(N'dbo.$table'), 'id', 'IsIdentity')")->fetchColumn();
-    if (!$identity) {
+    $computed = recruiting_computed_columns($pdo, $table);
+    $data = array_diff_key($data, $computed);
+    if (!$identity && !isset($computed['id'])) {
         $data['id'] = $pdo->query("SELECT COALESCE(MAX(id), 0) + 1 FROM dbo.$table WITH (UPDLOCK, HOLDLOCK)")->fetchColumn();
     }
     $columns = implode(', ', array_map(static fn(string $column): string => '[' . $column . ']', array_keys($data)));
