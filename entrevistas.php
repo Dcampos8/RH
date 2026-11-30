@@ -111,6 +111,9 @@ try {
         if ($tab === 'entrevistas') {
             $query += $interviewListParams + ['pagina' => $page];
         }
+        if ($tab === 'vacantes' && $search !== '') {
+            $query['q'] = $search;
+        }
         header('Location: entrevistas.php?' . http_build_query($query), true, 303);
         exit;
     }
@@ -176,6 +179,13 @@ if ($pdo !== null) {
 }
 
 $schema = $tab === 'vacantes' ? VACANCY_FIELDS : INTERVIEW_FIELDS;
+$showRecord = $selected || ($canManage && !$selectedId && isset($_GET['nuevo']));
+$closeQuery = ['tab' => $tab] + ($tab === 'entrevistas'
+    ? $interviewListParams + ['pagina' => $page]
+    : ($search !== '' ? ['q' => $search] : []));
+$closeUrl = 'entrevistas.php?' . http_build_query($closeQuery);
+$recordTitle = $selected['nombre_puesto'] ?? $selected['nombre'] ?? ($tab === 'vacantes' ? 'Nueva vacante' : 'Nueva entrevista');
+
 $closed = $selected && ($selected['fecha_cierre'] ?? null) !== null;
 if ($selected && $tab === 'vacantes') {
     $closed = $closed || strcasecmp(trim($selected['estatus']), 'cerrada') === 0;
@@ -184,7 +194,15 @@ if ($selected && $tab === 'vacantes') {
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entrevistas y vacantes</title><link rel="stylesheet" href="assets/app.css"><link rel="icon" href="favicon.php" sizes="any">
-<style>.recruiting-fields label{flex:1 1 220px;min-width:0}.recruiting-fields :is(input,textarea,select){width:100%;min-width:0}.recruiting-notes{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<style>
+.recruiting-dialog{width:min(960px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:18px;color:var(--ink);background:var(--canvas);box-shadow:0 18px 52px #13243b55}
+.recruiting-dialog::backdrop{background:#0e182a99}
+.recruiting-dialog[open]:not(:modal){position:relative;margin:16px auto}
+.recruiting-dialog-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:#fff;border-bottom:1px solid var(--line)}
+.recruiting-dialog-header h2{margin:0;overflow-wrap:anywhere}
+.recruiting-dialog-header .button{flex-shrink:0}
+.recruiting-dialog-content{padding:0 clamp(12px,3vw,22px) 12px}
+.recruiting-fields label{flex:1 1 220px;min-width:0}.recruiting-fields :is(input,textarea,select){width:100%;min-width:0}.recruiting-notes{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 </head><body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('interviews'); ?>
@@ -194,8 +212,8 @@ if ($selected && $tab === 'vacantes') {
 <a href="entrevistas.php?tab=<?=h($key)?>" <?=$tab === $key ? 'aria-current="page"' : ''?>><?=h($label)?></a>
 <?php endforeach; ?>
 </nav>
-<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
-<?php if (isset($_GET['guardado'])): ?><p class="ok" role="status">Cambios guardados.</p><?php endif; ?>
+<?php if (!$showRecord && $error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php if (!$showRecord && isset($_GET['guardado'])): ?><p class="ok" role="status">Cambios guardados.</p><?php endif; ?>
 
 <section class="card">
 <form method="get" class="filters">
@@ -204,14 +222,14 @@ if ($selected && $tab === 'vacantes') {
 <label>Buscar<input type="search" name="q" value="<?=h($search)?>"></label>
 <button type="submit">Buscar</button>
 <?php if ($periodFilter !== '0'): ?><a href="entrevistas.php">Ver todas las entrevistas</a><?php endif; ?>
-<?php if ($canManage): ?><a class="button" href="entrevistas.php?<?=h(http_build_query(['tab' => $tab, 'nuevo' => 1] + ($tab === 'entrevistas' ? $interviewListParams + ['pagina' => $page] : [])))?>">Nueva <?=$tab === 'vacantes' ? 'vacante' : 'entrevista'?></a><?php endif; ?>
+<?php if ($canManage): ?><a class="button" href="entrevistas.php?<?=h(http_build_query(['nuevo' => 1] + $closeQuery))?>">Nueva <?=$tab === 'vacantes' ? 'vacante' : 'entrevista'?></a><?php endif; ?>
 </form>
 <?php if ($periodFilter !== '0'): ?><p>Entrevistas del periodo <?=h($periodFilter)?></p><?php endif; ?>
 <?php if ($rows): ?>
 <div class="table-wrap"><table>
 <thead><tr><th><?=$tab === 'vacantes' ? 'Puesto' : 'Aspirante'?></th><th><?=$tab === 'vacantes' ? 'Departamento' : 'Puesto'?></th><th>Fecha</th><th>Estatus</th></tr></thead>
 <tbody><?php foreach ($rows as $row): ?>
-<tr><td><a href="entrevistas.php?tab=<?=h($tab)?>&amp;id=<?=h($row['id'])?><?=$tab === 'entrevistas' ? '&amp;' . h(http_build_query($interviewListParams + ['pagina' => $page])) . '#seguimiento' : ''?>"><?=h($row['nombre_puesto'] ?? $row['nombre'])?></a></td>
+<tr><td><a href="entrevistas.php?<?=h(http_build_query(['id' => $row['id']] + $closeQuery))?>"><?=h($row['nombre_puesto'] ?? $row['nombre'])?></a></td>
 <td><?=h($row['departamento'] ?? $row['puesto'] ?? '—')?></td>
 <td><?=h($row['fecha_creacion'] ?? $row['fecha_entrevista'] ?? '—')?></td><td><?=h($row['estatus'] ?? '—')?></td></tr>
 <?php endforeach; ?></tbody></table></div>
@@ -225,9 +243,18 @@ if ($selected && $tab === 'vacantes') {
 <?php else: ?><p>No hay registros para esta consulta.</p><?php endif; ?>
 </section>
 
+<?php if ($showRecord): ?>
+<dialog class="recruiting-dialog" id="recruiting-record" aria-labelledby="recruiting-record-title" open>
+<header class="recruiting-dialog-header">
+<h2 id="recruiting-record-title"><?=h($recordTitle)?></h2>
+<a class="button button-secondary" href="<?=h($closeUrl)?>" autofocus>Cerrar</a>
+</header>
+<div class="recruiting-dialog-content">
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php if (isset($_GET['guardado'])): ?><p class="ok" role="status">Cambios guardados.</p><?php endif; ?>
 <?php if ($selected && $tab === 'entrevistas'): ?>
 <section class="card" id="seguimiento">
-<h2>Seguimiento de <?=h($selected['nombre'])?></h2>
+<h2>Seguimiento</h2>
 <p>Estatus actual <strong><?=h($selected['estatus'] ?? 'Sin estatus')?></strong></p>
 <?php if ($canManage): ?>
 <form method="post" class="filters recruiting-fields">
@@ -246,9 +273,8 @@ if ($selected && $tab === 'vacantes') {
 </section>
 <?php endif; ?>
 
-<?php if ($selected || ($canManage && !$selectedId && isset($_GET['nuevo']))): ?>
 <section class="card">
-<h2><?=h($selected['nombre_puesto'] ?? $selected['nombre'] ?? ($tab === 'vacantes' ? 'Nueva vacante' : 'Nueva entrevista'))?></h2>
+<h2>Datos del registro</h2>
 <?php if ($canManage): ?>
 <form method="post" class="filters recruiting-fields">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="save">
@@ -282,7 +308,6 @@ if ($selected && $tab === 'vacantes') {
 <button type="submit" name="action" value="<?=$closed ? 'reopen' : 'close'?>"><?=$closed ? 'Reabrir vacante' : 'Cerrar periodo'?></button></form>
 <?php endif; ?>
 </section>
-<?php endif; ?>
 
 <?php if ($selected && $tab === 'vacantes'): ?>
 <section class="card"><h2>Historial de periodos</h2>
@@ -317,5 +342,19 @@ Abierta desde el <?=h($opened->format('d/m/Y'))?>
 <?php if (!$history): ?><p>No hay cambios registrados.</p><?php endif; ?>
 <?php foreach ($history as $change): ?><p><strong><?=h(INTERVIEW_FIELDS[$change['campo_cambiado']][0] ?? $change['campo_cambiado'])?></strong> · <?=h($change['fecha_movimiento'])?><?php if (!empty($change['rh_usuario'])): ?> · <?=h($change['rh_usuario'])?><?php endif; ?><br><?=h($change['valor_anterior'] ?? '—')?> → <?=h($change['valor_nuevo'] ?? '—')?></p><?php endforeach; ?>
 </section>
+<?php endif; ?>
+</div>
+</dialog>
+<script>
+const recordDialog = document.getElementById('recruiting-record');
+if (typeof recordDialog.showModal === 'function') {
+    recordDialog.removeAttribute('open');
+    recordDialog.showModal();
+    recordDialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        window.location.assign(recordDialog.querySelector('header a').href);
+    });
+}
+</script>
 <?php endif; ?>
 </main></body></html>
