@@ -233,7 +233,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <section class="card">
 <h2>Capturar horas extras</h2>
 <?php if ($department === null): ?>
-<p>Asigna un departamento de ADMP24 a esta cuenta desde Administración.</p>
+<p>Pide a un administrador que asigne un departamento de ADMP24 a esta cuenta desde Configuración → Permisos.</p>
 <?php elseif (!$employees): ?>
 <p>No hay empleados disponibles en <?=h($department)?>.</p>
 <?php elseif ($range): ?>

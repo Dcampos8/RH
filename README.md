@@ -5,7 +5,7 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 ## Base de datos y acceso
 
 - El inicio de sesión utiliza `dbo.sys_user`, que ya existe en CHECADOR. Se usa `username` y `user_pwd`; no se crea una tabla de usuarios paralela.
-- La cuenta `admin` conserva acceso total. Desde **Administración → Permisos** asigna a cada cuenta de `sys_user` el acceso al módulo Checador, al módulo Notificaciones legales o a ambos, y activa por separado las secciones y acciones correspondientes.
+- La cuenta `admin` conserva acceso total. Desde **Configuración → Permisos** asigna a cada cuenta de `sys_user` el acceso al módulo Checador, al módulo Notificaciones legales o a ambos, y activa por separado las secciones y acciones correspondientes.
 - **Configuración** y **Usuarios de plataforma** aparecen en el menú principal según los permisos asignados a la cuenta y se pueden habilitar sin acceso al módulo Checador.
 - Cada cuenta inicia sin acceso a módulos. En **Permisos**, admin habilita por usuario la pestaña Checador o Notificaciones legales y luego las secciones necesarias. Cada página y acción valida permisos en PHP; ocultar el enlace no es la única protección.
 - Las cuentas nuevas se insertan en `sys_user`. La aplicación guarda sus contraseñas con bcrypt dentro de `user_pwd` (la columna existente es de 64 caracteres). Las contraseñas existentes en texto directo también se pueden validar; no se cambian automáticamente.
@@ -19,13 +19,13 @@ El módulo **Notificaciones legales** es una pestaña independiente y usa la mis
 
 ## Cumpleaños y aniversarios
 
-Ejecuta `sql/anniversaries_permissions.sql` en CHECADOR y habilita **Consultar cumpleaños y aniversarios laborales** desde **Administración → Permisos**. El módulo consulta empleados activos de ADMP24 y usa las mismas columnas de nombre configuradas para Horas extras. Los cumpleaños muestran día y mes obtenidos del RFC. Los aniversarios muestran día, mes y años cumplidos durante el año actual según `fecha_ingreso_t`. Las fechas inválidas se omiten.
+Ejecuta `sql/anniversaries_permissions.sql` en CHECADOR y habilita **Consultar cumpleaños y aniversarios laborales** desde **Configuración → Permisos**. El módulo consulta empleados activos de ADMP24 y usa las mismas columnas de nombre configuradas para Horas extras. Los cumpleaños muestran día y mes obtenidos del RFC. Los aniversarios muestran día, mes y años cumplidos durante el año actual según `fecha_ingreso_t`. Las fechas inválidas se omiten.
 
 En **Cumpleaños y aniversarios**, **Descargar Excel** genera dos hojas con las listas del mes seleccionado.
 
 ## Antigüedad del personal
 
-Ejecuta `sql/seniority_permissions.sql` en CHECADOR y asigna **Consultar y exportar antigüedad del personal** desde **Administración → Permisos**. El módulo muestra los años, meses y días transcurridos desde `fecha_ingreso_t` hasta la fecha de corte para los empleados activos con fecha válida. Ambos reportes de personal requieren `zip` y `dom` en PHP para descargar Excel.
+Ejecuta `sql/seniority_permissions.sql` en CHECADOR y asigna **Consultar y exportar antigüedad del personal** desde **Configuración → Permisos**. El módulo muestra los años, meses y días transcurridos desde `fecha_ingreso_t` hasta la fecha de corte para los empleados activos con fecha válida. Ambos reportes de personal requieren `zip` y `dom` en PHP para descargar Excel.
 
 ## Horas extras
 
@@ -61,7 +61,7 @@ Ejecuta también `sql/overtime_department_windows.sql` en H_EXTRAS. En **Program
 9. Inicia sesión usando la cuenta `admin` existente en `sys_user`. La contraseña se valida contra el valor actual de `user_pwd`.
 10. Ejecuta `sql/legal_notifications_permissions.sql` en CHECADOR para agregar los permisos de Notificaciones legales al panel existente.
 11. Ejecuta `sql/admp24_notificaciones_historial.sql` en ADMP24 para crear el historial inmutable de versiones. El usuario SQL configurado debe tener `SELECT`, `INSERT`, `UPDATE` y `DELETE` en `dbo.notificaciones_legales`, y `SELECT` e `INSERT` en `dbo.notificaciones_legales_historial`. La tabla `notificaciones_legales` debe estar en ADMP24 y el esquema admitido actualmente para el historial es `dbo`.
-12. Abre **Administración → Permisos** y habilita para cada usuario el módulo Checador y sus secciones, o Notificaciones legales y su nivel de consulta/administración. Las pestañas solo aparecen cuando el admin concedió ese acceso. La cuenta `admin` siempre conserva todos los permisos. En Notificaciones legales, administrar implica también poder consultar; la consulta sola no habilita captura, edición ni eliminación. En **Empleados del checador**, da de alta al personal con un PIN que no exista y pulsa **Sincronizar ahora** para enviarlo al reloj. En **Horarios**, crea turnos y asígnalos al personal activo. `users.php` es únicamente para cuentas de acceso a la plataforma.
+12. Abre **Configuración → Permisos** y habilita para cada usuario el módulo Checador y sus secciones, o Notificaciones legales y su nivel de consulta/administración. Las pestañas solo aparecen cuando el admin concedió ese acceso. La cuenta `admin` siempre conserva todos los permisos. En Notificaciones legales, administrar implica también poder consultar; la consulta sola no habilita captura, edición ni eliminación. En **Empleados del checador**, da de alta al personal con un PIN que no exista y pulsa **Sincronizar ahora** para enviarlo al reloj. En **Horarios**, crea turnos y asígnalos al personal activo. `users.php` es únicamente para cuentas de acceso a la plataforma.
 
 Al publicar RH como raíz web, bloquea el acceso HTTP a `.git/`, `sync/`, `sql/`, `config.php`, `config.example.php`, `.gitignore`, `.gitattributes` y `README.md`. Se incluyen `.htaccess` y `web.config`; confirma las reglas de acuerdo con tu IIS/Apache.
 

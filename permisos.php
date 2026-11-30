@@ -6,6 +6,18 @@ require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/overtime_helpers.php';
 require_admin();
 
+if (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'permisos.php' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $query = ['tab' => 'permisos'];
+    if (isset($_GET['usuario'])) {
+        $query['usuario'] = (int)$_GET['usuario'];
+    }
+    if (isset($_GET['guardado'])) {
+        $query['guardado'] = '1';
+    }
+    header('Location: settings.php?' . http_build_query($query), true, 303);
+    exit;
+}
+
 $pdo = db();
 $catalog = permission_catalog();
 $error = '';
@@ -97,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 $insert->execute([$selectedId, ...array_values($values), (int)$_SESSION['app_user_id']]);
             }
             audit_event('USER_PERMISSIONS_CHANGED', 'Se actualizaron permisos de ' . $targetUsername . '.', (int)$_SESSION['app_user_id']);
-            header('Location: permisos.php?usuario=' . $selectedId . '&guardado=1', true, 303);
+            header('Location: settings.php?tab=permisos&usuario=' . $selectedId . '&guardado=1', true, 303);
             exit;
         } catch (Throwable $exception) {
             $error = $exception instanceof InvalidArgumentException
@@ -127,10 +139,10 @@ if ($selectedId > 0) {
 }
 $branding = branding_settings($pdo);
 ?>
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Permisos · Checador</title><link rel="stylesheet" href="assets/app.css"><style>.permission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.permission-option{display:flex;align-items:flex-start;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}.permission-option input{min-height:auto;margin-top:4px;accent-color:var(--brand)}.permission-option strong{display:block;color:var(--ink);font-size:14px}.permission-option small{display:block;margin-top:4px;color:var(--muted);font-weight:400}.permission-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.permission-groups h2{font-size:16px}</style><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main><div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong>Administración de accesos</div></div><?php render_module_tabs('admin'); ?><h1>Panel de permisos</h1><p><a href="index.php">Volver al reporte</a></p>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Permisos · Configuración</title><link rel="stylesheet" href="assets/app.css"><style>.permission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.permission-option{display:flex;align-items:flex-start;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}.permission-option input{min-height:auto;margin-top:4px;accent-color:var(--brand)}.permission-option strong{display:block;color:var(--ink);font-size:14px}.permission-option small{display:block;margin-top:4px;color:var(--muted);font-weight:400}.permission-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.permission-groups h2{font-size:16px}</style><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main><div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong>Administración de accesos</div></div><?php render_module_tabs('settings'); ?><h1>Configuración</h1><?php render_settings_tabs('permisos'); ?>
 <?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?><?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
-<section class="card"><form method="get"><label>Cuenta<select name="usuario" required><option value="">Selecciona un usuario</option><?php foreach ($users as $user): ?><option value="<?=h($user['id'])?>" <?=$selectedId === (int)$user['id'] ? 'selected' : ''?>><?=h($user['username'])?></option><?php endforeach; ?></select></label><button>Editar permisos</button></form></section>
-<?php if ($selectedUser): ?><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="user_id" value="<?=h($selectedId)?>"><div class="permission-groups"><section class="card"><h2>Módulo Checador</h2><div class="permission-grid"><?php foreach (['checador_module_view', 'report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small><?php if ($key === 'employee_create'): ?>También habilita la vista de empleados.<?php elseif ($key === 'schedule_manage'): ?>También habilita la vista de horarios.<?php else: ?>Define si verá el módulo completo o la sección correspondiente.<?php endif; ?></small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Configuración y usuarios de plataforma</h2><div class="permission-grid">
+<section class="card"><form method="get" action="settings.php"><input type="hidden" name="tab" value="permisos"><label>Cuenta<select name="usuario" required><option value="">Selecciona un usuario</option><?php foreach ($users as $user): ?><option value="<?=h($user['id'])?>" <?=$selectedId === (int)$user['id'] ? 'selected' : ''?>><?=h($user['username'])?></option><?php endforeach; ?></select></label><button>Editar permisos</button></form></section>
+<?php if ($selectedUser): ?><form method="post" action="settings.php?tab=permisos"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="user_id" value="<?=h($selectedId)?>"><div class="permission-groups"><section class="card"><h2>Módulo Checador</h2><div class="permission-grid"><?php foreach (['checador_module_view', 'report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small><?php if ($key === 'employee_create'): ?>También habilita la vista de empleados.<?php elseif ($key === 'schedule_manage'): ?>También habilita la vista de horarios.<?php else: ?>Define si verá el módulo completo o la sección correspondiente.<?php endif; ?></small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Configuración y usuarios de plataforma</h2><div class="permission-grid">
 <?php foreach (['settings_manage', 'platform_users_manage'] as $key): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
 <?php endforeach; ?>

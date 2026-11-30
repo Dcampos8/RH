@@ -38,13 +38,25 @@ function render_module_tabs(string $activeModule): void
         <?php if (has_permission('seniority_view')): ?>
             <a role="tab" class="<?=$activeModule === 'seniority' ? 'is-active' : ''?>" href="antiguedad.php" <?=$activeModule === 'seniority' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Antigüedad del personal</a>
         <?php endif; ?>
-        <?php if (is_admin_user()): ?>
-            <a role="tab" class="<?=$activeModule === 'admin' ? 'is-active' : ''?>" href="permisos.php" <?=$activeModule === 'admin' ? 'aria-current="page" aria-selected="true"' : 'aria-selected="false"'?>>Administración</a>
-        <?php endif; ?>
         <form class="module-logout" method="post" action="logout.php">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
             <button type="submit">Cerrar sesión</button>
         </form>
+    </nav>
+    <?php
+}
+
+function render_settings_tabs(string $activeTab): void
+{
+    $tabs = ['marca' => 'Marca del portal', 'sincronizacion' => 'Sincronización'];
+    if (is_admin_user()) {
+        $tabs['permisos'] = 'Permisos';
+    }
+    ?>
+    <nav class="module-tabs" aria-label="Secciones de configuración">
+        <?php foreach ($tabs as $tab => $label): ?>
+            <a href="settings.php?tab=<?=h($tab)?>" <?=$activeTab === $tab ? 'aria-current="page"' : ''?>><?=h($label)?></a>
+        <?php endforeach; ?>
     </nav>
     <?php
 }
