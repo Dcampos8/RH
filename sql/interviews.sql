@@ -12,3 +12,8 @@ IF COL_LENGTH(N'dbo.rh_entrevistas', N'rh_periodo_id') IS NULL
 IF COL_LENGTH(N'dbo.rh_vacante_periodos', N'rh_datos_cierre') IS NULL
     ALTER TABLE dbo.rh_vacante_periodos ADD rh_datos_cierre nvarchar(max) NULL;
 GO
+IF COL_LENGTH(N'dbo.rh_entrevistas_log', N'rh_usuario') IS NULL
+    ALTER TABLE dbo.rh_entrevistas_log ADD rh_usuario nvarchar(100) NULL;
+IF COL_LENGTH(N'dbo.rh_entrevistas_comentarios', N'rh_usuario') IS NULL
+    ALTER TABLE dbo.rh_entrevistas_comentarios ADD rh_usuario nvarchar(100) NULL;
+GO

@@ -84,7 +84,27 @@ function recruiting_row(PDO $pdo, string $table, string $id, bool $lock = false)
     return $row;
 }
 
-function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reopen): void
+function recruiting_reopen_dates(string $today): array
+{
+    $dates = recruiting_input([
+        'fecha_inicio' => ['Fecha de reapertura', 'date', true],
+        'fecha_requisicion' => VACANCY_FIELDS['fecha_requisicion'],
+        'fecha_vencimiento' => VACANCY_FIELDS['fecha_vencimiento'],
+    ]);
+    $start = $dates['fecha_inicio'];
+    if ($start > $today) {
+        throw new InvalidArgumentException('La fecha de reapertura debe ser hoy o anterior.');
+    }
+    if ($dates['fecha_requisicion'] !== null && $dates['fecha_requisicion'] > $start) {
+        throw new InvalidArgumentException('La fecha de requisición debe ser anterior o igual a la reapertura.');
+    }
+    if ($dates['fecha_vencimiento'] !== null && $dates['fecha_vencimiento'] < $start) {
+        throw new InvalidArgumentException('El vencimiento previsto debe ser posterior o igual a la reapertura.');
+    }
+    return $dates;
+}
+
+function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reopen, array $dates = []): void
 {
     $stmt = $pdo->prepare('SELECT TOP (1) id FROM dbo.rh_vacante_periodos WITH (UPDLOCK, HOLDLOCK)
         WHERE id_vacante = ? AND fecha_cierre IS NULL ORDER BY id DESC');
@@ -99,19 +119,26 @@ function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reop
         if ($open !== false) {
             throw new InvalidArgumentException('La vacante tiene un periodo abierto y un estatus de cierre. Revisa su historial.');
         }
-        $history = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_vacante_periodos WHERE id_vacante = ?');
+        $history = $pdo->prepare('SELECT COUNT(*) AS total, CONVERT(char(10), MAX(fecha_cierre), 23) AS ultimo_cierre
+            FROM dbo.rh_vacante_periodos WHERE id_vacante = ?');
         $history->execute([$id]);
-        $hasHistory = (int)$history->fetchColumn() > 0;
+        $past = $history->fetch(PDO::FETCH_ASSOC);
         $history->closeCursor();
-        if (!$hasHistory && $vacancy['fecha_cierre'] !== null) {
+        $lastClose = max((string)($past['ultimo_cierre'] ?? ''), substr((string)$vacancy['fecha_cierre'], 0, 10));
+        if ($dates['fecha_inicio'] < $lastClose) {
+            throw new InvalidArgumentException('La reapertura debe ser el día del último cierre o posterior.');
+        }
+        if ((int)$past['total'] === 0 && $vacancy['fecha_cierre'] !== null) {
             recruiting_insert($pdo, 'rh_vacante_periodos', [
                 'id_vacante' => $id, 'fecha_inicio' => $vacancy['fecha_creacion'] ?? $vacancy['fecha_cierre'],
                 'fecha_cierre' => $vacancy['fecha_cierre'],
                 'rh_datos_cierre' => json_encode($vacancy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             ]);
         }
-        recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => date('Y-m-d H:i:s')]);
-        $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Abierta', fecha_cierre = NULL WHERE id = ?")->execute([$id]);
+        recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => $dates['fecha_inicio']]);
+        $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Abierta', fecha_cierre = NULL,
+            fecha_requisicion = ?, fecha_vencimiento = ? WHERE id = ?")
+            ->execute([$dates['fecha_requisicion'], $dates['fecha_vencimiento'], $id]);
         return;
     }
     $now = date('Y-m-d H:i:s');
@@ -123,6 +150,44 @@ function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reop
     $snapshot = json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     $pdo->prepare('UPDATE dbo.rh_vacante_periodos SET fecha_cierre = ?, rh_datos_cierre = ? WHERE id = ?')
         ->execute([$now, $snapshot, $open]);
+}
+
+function recruiting_comment_input(bool $required): ?string
+{
+    $text = trim(is_string($_POST['comment'] ?? null) ? $_POST['comment'] : '');
+    if ($text === '' && !$required) {
+        return null;
+    }
+    $length = preg_match_all('/./su', $text);
+    if (!$length || $length > 4000) {
+        throw new InvalidArgumentException('Escribe un comentario de hasta 4000 caracteres.');
+    }
+    return $text;
+}
+
+function recruiting_record_changes(PDO $pdo, int $id, array $old, array $new, string $actor, string $at): void
+{
+    foreach ($new as $key => $value) {
+        if ((string)$value === (string)($old[$key] ?? null)) {
+            continue;
+        }
+        recruiting_insert($pdo, 'rh_entrevistas_log', [
+            'id_aspirante' => $id,
+            'campo_cambiado' => $key,
+            'valor_anterior' => $old[$key] ?? null,
+            'valor_nuevo' => $value,
+            'fecha_movimiento' => $at,
+            'rh_usuario' => $actor,
+        ]);
+    }
+}
+
+function recruiting_record_comment(PDO $pdo, int $id, string $comment, string $actor, string $at): void
+{
+    recruiting_insert($pdo, 'rh_entrevistas_comentarios', [
+        'id_aspirante' => $id, 'comentario' => $comment,
+        'fecha_registro' => $at, 'rh_usuario' => $actor,
+    ]);
 }
 
 function recruiting_fields(array $schema, array $values): void

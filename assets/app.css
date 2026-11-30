@@ -336,3 +336,53 @@ body.login-page { min-height: 100vh; padding: 20px; }
 @media (max-width: 650px) {
   .attendance-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Shared action styles */
+:is(.portal-page, .login-page) :is(button, a.button, a.btn-export, a.btn-edit, a.btn-secondary):not(.portal-nav button) {
+  --action-bg: #203c5d;
+  --action-hover: #152d49;
+  --action-text: #fff;
+  --action-border: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--action-border);
+  border-radius: 11px;
+  background: var(--action-bg);
+  color: var(--action-text);
+  box-shadow: 0 2px 5px #14223514;
+  font: 650 14px/1.3 "Segoe UI", Inter, sans-serif;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  transition: background .16s, box-shadow .16s, border-color .16s;
+}
+:is(.portal-page, .login-page) :is(button, a.button, a.btn-export, a.btn-edit, a.btn-secondary):not(.portal-nav button):hover {
+  background: var(--action-hover);
+  color: var(--action-text);
+  border-color: var(--action-border);
+  box-shadow: 0 3px 9px #14223525;
+  transform: none;
+}
+.portal-page :is(.button-secondary, .btn-secondary, .btn-edit, button[type="reset"], .sync button):not(.portal-nav button) {
+  --action-bg: #fff;
+  --action-hover: #edf3fb;
+  --action-text: #243d5d;
+  --action-border: #bccde1;
+}
+.portal-page :is(button[name="exportar"], button[formaction^="export"], a[href^="export"], .btn-export):not(.portal-nav button) {
+  --action-bg: #176454;
+  --action-hover: #104b40;
+}
+.portal-page :is(button[name="action"][value="delete"], button[name="action"][value="close"]):not(.portal-nav button) {
+  --action-bg: #fff;
+  --action-hover: #fff0f1;
+  --action-text: #9b2535;
+  --action-border: #e7bac0;
+}
+.portal-page button:disabled { opacity: .55; cursor: not-allowed; }
+.list-pagination { justify-content: center; margin: 16px 0 0; box-shadow: none; }
+.list-pagination span { padding: 0 6px; color: var(--muted); font-size: 13px; }
