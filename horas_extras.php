@@ -155,9 +155,13 @@ try {
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
-            $sql .= ' AND rh_department_id = ? AND rh_recorded_by = ?';
-            $args[] = $departmentId;
-            $args[] = $userId;
+            $sql .= ' AND (
+                (rh_department_id = ? AND rh_recorded_by = ?)
+                OR (rh_department_id IS NULL AND rh_recorded_by IS NULL
+                    AND LTRIM(RTRIM(area)) COLLATE Latin1_General_100_CI_AI = ?
+                    AND LTRIM(RTRIM(usuario_registro)) COLLATE Latin1_General_100_CI_AS = ?)
+            )';
+            array_push($args, $departmentId, $userId, trim($department), trim($username));
         }
         $stmt = $pdo->prepare($sql . ' ORDER BY fecha DESC, id DESC');
         $stmt->execute($args);
