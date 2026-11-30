@@ -22,13 +22,14 @@ function overtime_report_cell(DOMElement $cell, string|float $value): void
         $cached->textContent = number_format($value, 2, '.', '');
         return;
     }
+    $cell->textContent = '';
     $cell->setAttribute('t', 'inlineStr');
     $text = $cell->appendChild($xml->createElementNS($ns, 'is'))->appendChild($xml->createElementNS($ns, 't'));
     $text->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     $text->textContent = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', $value) ?? '';
 }
 
-function overtime_report_download(array $rows, DateTimeImmutable $from, DateTimeImmutable $to): void
+function overtime_report_download(array $rows, DateTimeImmutable $from, DateTimeImmutable $to, array $rules, array $departments): void
 {
     if (!$rows) {
         throw new RuntimeException('No hay registros para exportar en las fechas seleccionadas.');
@@ -41,15 +42,29 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
     if ($templateBytes === false) {
         throw new RuntimeException('No se encuentra la plantilla assets/overtime-report.xlsx o PHP no tiene permiso para leerla.');
     }
+    // Historical records identify the department by name.
+    $normalize = static fn(string $area): string => strtr(strtoupper(trim($area)),
+        ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U',
+         'á' => 'A', 'é' => 'E', 'í' => 'I', 'ó' => 'O', 'ú' => 'U']);
+    $departmentIds = [];
+    foreach ($departments as $id => $name) {
+        $departmentIds[$normalize($name)] = (int)$id;
+    }
+    $weekdays = overtime_weekdays();
     $groups = [];
     foreach (array_reverse($rows) as $row) {
         $date = overtime_date($row['fecha']);
-        $week = $date->modify('monday this week')->format('Y-m-d');
         $area = (string)$row['area'];
+        $departmentId = (int)($row['rh_department_id'] ?? $departmentIds[$normalize($area)] ?? 0);
+        $area = $departments[$departmentId] ?? $area;
+        [$weekday] = overtime_department_rule($rules, $departmentId, $date);
+        $start = overtime_week_start($date, $weekday);
+        $week = $start->format('Y-m-d');
+        $day = ((int)$date->format('N') - $weekday + 7) % 7 + 1;
         $employee = ($row['rh_admp_employee_id'] ?? $row['id_empleado'] ?? '') . '|' . $row['nombre_empleado'];
         $people = &$groups[$week][$area];
         $people[$employee]['name'] = (string)$row['nombre_empleado'];
-        $people[$employee]['days'][(int)$date->format('N')][] = $row;
+        $people[$employee]['days'][$day][] = $row;
         unset($people);
     }
     ksort($groups);
@@ -88,13 +103,13 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
         }
         $index = 0;
         foreach ($groups as $week => $areas) {
-            $monday = overtime_date($week);
-            $firstDay = max($monday, $from);
-            $lastDay = min($monday->modify('+6 days'), $to);
+            $start = overtime_date($week);
+            $firstDay = max($start, $from);
+            $lastDay = min($start->modify('+6 days'), $to);
             foreach ($areas as $area => $people) {
                 foreach (array_chunk($people, 12) as $page) {
                     ++$index;
-                    $sheetName = $monday->format('d-m-Y') . ' (' . $index . ')';
+                    $sheetName = $start->format('d-m-Y') . ' (' . $index . ')';
                     $xml = clone $template;
                     $cells = [];
                     foreach ($xml->getElementsByTagNameNS($ns, 'c') as $cell) {
@@ -102,9 +117,13 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
                     }
                     overtime_report_cell($cells['A3'], (string)$area);
                     for ($day = 1; $day <= 7; ++$day) {
-                        $date = $monday->modify('+' . ($day - 1) . ' days');
+                        $date = $start->modify('+' . ($day - 1) . ' days');
+                        $column = chr(67 + $day);
+                        if ((int)$start->format('N') !== 1) {
+                            overtime_report_cell($cells[$column . '4'], $weekdays[(int)$date->format('N')]);
+                        }
                         if ($date >= $firstDay && $date <= $lastDay) {
-                            overtime_report_cell($cells[chr(67 + $day) . '5'], $date->format('d/m/Y'));
+                            overtime_report_cell($cells[$column . '5'], $date->format('d/m/Y'));
                         }
                     }
                     $pageTotal = 0.0;

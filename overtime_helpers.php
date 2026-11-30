@@ -36,22 +36,57 @@ function overtime_date(string $input): DateTimeImmutable
 {
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input);
     if (!$date || $date->format('Y-m-d') !== $input) {
-        throw new InvalidArgumentException('Selecciona una fecha v?lida.');
+        throw new InvalidArgumentException('Selecciona una fecha válida.');
     }
     return $date;
 }
 
-function overtime_window(PDO $pdo, DateTimeImmutable $monday, bool $lock = false): array
+function overtime_weekdays(): array
 {
-    $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
-    $stmt = $pdo->prepare('SELECT TOP (1) weeks_enabled FROM H_EXTRAS.dbo.rh_overtime_windows'
-        . $hint . ' WHERE starts_on <= ? ORDER BY starts_on DESC');
-    $stmt->execute([$monday->format('Y-m-d')]);
-    $weeks = (int)($stmt->fetchColumn() ?: 1);
-    $stmt->closeCursor();
-    return [
-        $monday->modify('-' . ($weeks - 1) . ' weeks')->format('Y-m-d'),
-        $monday->modify('+6 days')->format('Y-m-d'),
-    ];
+    return [1 => 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 }
 
+function overtime_week_start(DateTimeImmutable $date, int $weekday): DateTimeImmutable
+{
+    $offset = ((int)$date->format('N') - $weekday + 7) % 7;
+    return $date->modify('-' . $offset . ' days');
+}
+
+function overtime_department_rules(PDO $pdo, ?int $departmentId = null, bool $lock = false): array
+{
+    $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
+    $where = $departmentId === null ? '' : ' WHERE department_id = ?';
+    $stmt = $pdo->prepare('SELECT department_id, CONVERT(char(10), starts_on, 23) AS starts_on, start_weekday, weeks_enabled
+        FROM H_EXTRAS.dbo.rh_overtime_department_windows' . $hint . $where . ' ORDER BY starts_on DESC, department_id');
+    $stmt->execute($departmentId === null ? [] : [$departmentId]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function overtime_department_rule(array $rules, int $departmentId, DateTimeImmutable $date): array
+{
+    foreach ($rules as $rule) {
+        if ((int)$rule['department_id'] === $departmentId && $rule['starts_on'] <= $date->format('Y-m-d')) {
+            return [(int)$rule['start_weekday'], (int)$rule['weeks_enabled']];
+        }
+    }
+    // ADMP24: 5 = Mantenimiento. Los demás departamentos inician el lunes.
+    return [$departmentId === 5 ? 4 : 1, null];
+}
+
+function overtime_window(PDO $pdo, DateTimeImmutable $today, int $departmentId, bool $lock = false): array
+{
+    [$weekday, $weeks] = overtime_department_rule(overtime_department_rules($pdo, $departmentId, $lock), $departmentId, $today);
+    if ($weeks === null) {
+        $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
+        $stmt = $pdo->prepare('SELECT TOP (1) weeks_enabled FROM H_EXTRAS.dbo.rh_overtime_windows'
+            . $hint . ' WHERE starts_on <= ? ORDER BY starts_on DESC');
+        $stmt->execute([$today->format('Y-m-d')]);
+        $weeks = (int)($stmt->fetchColumn() ?: 1);
+        $stmt->closeCursor();
+    }
+    $start = overtime_week_start($today, $weekday);
+    return [
+        $start->modify('-' . ($weeks - 1) . ' weeks')->format('Y-m-d'),
+        $start->modify('+6 days')->format('Y-m-d'),
+    ];
+}

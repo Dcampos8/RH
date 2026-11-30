@@ -16,7 +16,8 @@ if (!$canCapture && !$canReview && !$canSchedule) {
 
 $pdo = db();
 $branding = branding_settings($pdo);
-$monday = new DateTimeImmutable('monday this week');
+$today = new DateTimeImmutable('today');
+$monday = overtime_week_start($today, 1);
 $userId = (int)$_SESSION['app_user_id'];
 $username = (string)$_SESSION['app_username'];
 $departmentId = null;
@@ -25,18 +26,29 @@ $employees = [];
 $rows = [];
 $historyLoaded = false;
 $schedules = [];
+$departments = [];
+$weekdays = overtime_weekdays();
 $errors = [];
 $range = null;
 $reviewFrom = (string)($_GET['desde'] ?? $monday->modify('-1 week')->format('Y-m-d'));
 $reviewTo = (string)($_GET['hasta'] ?? $monday->modify('+6 days')->format('Y-m-d'));
 $statuses = ['approved' => 'Aprobada', 'rejected' => 'Rechazada', '' => 'Pendiente'];
 
+if ($canCapture || $canSchedule) {
+    try {
+        $departments = overtime_departments();
+    } catch (Throwable $exception) {
+        error_log($exception->getMessage());
+        $errors[] = 'No se pudo cargar el catálogo de departamentos de ADMP24.';
+    }
+}
+
 if ($canCapture) {
     try {
         $stmt = $pdo->prepare('SELECT overtime_department_id FROM dbo.rh_user_permissions WHERE user_id = ?');
         $stmt->execute([$userId]);
         $departmentId = (int)$stmt->fetchColumn();
-        $department = $departmentId ? (overtime_departments()[$departmentId] ?? null) : null;
+        $department = $departmentId ? ($departments[$departmentId] ?? null) : null;
         if ($department !== null) {
             $employees = overtime_employees($departmentId);
         }
@@ -76,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Ingresa un monto válido y un motivo de hasta 255 caracteres.');
             }
             $pdo->beginTransaction();
-            [$from, $to] = overtime_window($pdo, $monday, true);
+            [$from, $to] = overtime_window($pdo, $today, $departmentId, true);
             if ($date < $from || $date > $to) {
                 throw new InvalidArgumentException('La fecha está fuera de las semanas habilitadas.');
             }
@@ -102,17 +114,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'schedule' && $canSchedule) {
             $start = overtime_date((string)($_POST['starts_on'] ?? ''));
             $weeks = (string)($_POST['weeks_enabled'] ?? '');
-            if ($start < $monday || $start->format('N') !== '1' || !in_array($weeks, ['1', '2'], true)) {
-                throw new InvalidArgumentException('Elige el lunes de esta semana o de una semana futura y selecciona una o dos semanas.');
+            $targetDepartment = (int)($_POST['department_id'] ?? 0);
+            $weekday = (int)($_POST['start_weekday'] ?? 0);
+            if (!isset($departments[$targetDepartment], $weekdays[$weekday]) || !in_array($weeks, ['1', '2'], true)) {
+                throw new InvalidArgumentException('Elige departamento, día de inicio y una o dos semanas.');
+            }
+            if ($start < $today || ($start > $today && (int)$start->format('N') !== $weekday)) {
+                throw new InvalidArgumentException('Elige hoy para aplicar el cambio de inmediato o una fecha futura que coincida con el nuevo día de inicio.');
             }
             $pdo->beginTransaction();
-            $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.rh_overtime_windows WITH (UPDLOCK, HOLDLOCK)
-                SET weeks_enabled = ?, updated_by = ?, updated_at = SYSUTCDATETIME() WHERE starts_on = ?');
-            $stmt->execute([$weeks, $userId, $start->format('Y-m-d')]);
+            $date = $start->format('Y-m-d');
+            $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.rh_overtime_department_windows WITH (UPDLOCK, HOLDLOCK)
+                SET start_weekday = ?, weeks_enabled = ?, updated_by = ?, updated_at = SYSUTCDATETIME()
+                WHERE department_id = ? AND starts_on = ?');
+            $stmt->execute([$weekday, $weeks, $userId, $targetDepartment, $date]);
             if ($stmt->rowCount() === 0) {
-                $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.rh_overtime_windows
-                    (starts_on, weeks_enabled, updated_by) VALUES (?, ?, ?)');
-                $stmt->execute([$start->format('Y-m-d'), $weeks, $userId]);
+                $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.rh_overtime_department_windows
+                    (start_weekday, weeks_enabled, updated_by, department_id, starts_on) VALUES (?, ?, ?, ?, ?)');
+                $stmt->execute([$weekday, $weeks, $userId, $targetDepartment, $date]);
             }
             $pdo->commit();
         } else {
@@ -139,12 +158,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
-    if ($canCapture || $canSchedule) {
-        $range = overtime_window($pdo, $monday);
+    if ($canCapture && $department !== null) {
+        $range = overtime_window($pdo, $today, $departmentId);
+        if (!$canReview) {
+            $reviewTo = (string)($_GET['hasta'] ?? $range[1]);
+            $reviewFrom = (string)($_GET['desde'] ?? overtime_date($range[1])->modify('-13 days')->format('Y-m-d'));
+        }
     }
     if ($canSchedule) {
-        $schedules = $pdo->query('SELECT starts_on, weeks_enabled FROM H_EXTRAS.dbo.rh_overtime_windows ORDER BY starts_on DESC')
-            ->fetchAll(PDO::FETCH_ASSOC);
+        $schedules = overtime_department_rules($pdo);
     }
     if ($canReview || ($canCapture && $department !== null)) {
         $from = overtime_date($reviewFrom);
@@ -152,7 +174,7 @@ try {
         if ($from > $to || $from->diff($to)->days > 366) {
             throw new InvalidArgumentException('Selecciona un rango de hasta 367 días.');
         }
-        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
+        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, rh_department_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
@@ -178,7 +200,7 @@ try {
 if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
     try {
         require_once __DIR__ . '/overtime_report.php';
-        overtime_report_download($rows, $from, $to);
+        overtime_report_download($rows, $from, $to, overtime_department_rules($pdo), $departments ?: overtime_departments());
         exit;
     } catch (RuntimeException $exception) {
         $errors[] = $exception->getMessage();
@@ -240,17 +262,23 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <form method="post" class="filters">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="schedule">
-<label>Lunes de inicio<input type="date" name="starts_on" min="<?=h($monday->format('Y-m-d'))?>" step="7" value="<?=h($monday->format('Y-m-d'))?>" required></label>
+<label>Departamento<select name="department_id" required><option value="">Selecciona un departamento</option>
+<?php foreach ($departments as $id => $name): ?><option value="<?=h($id)?>"><?=h($name)?></option><?php endforeach; ?>
+</select></label>
+<label>Día de inicio de semana<select name="start_weekday">
+<?php foreach ($weekdays as $number => $day): ?><option value="<?=h($number)?>"><?=h($day)?></option><?php endforeach; ?>
+</select></label>
+<label>Fecha de vigencia<input type="date" name="starts_on" min="<?=h($today->format('Y-m-d'))?>" value="<?=h($today->format('Y-m-d'))?>" required></label>
 <label>Semanas habilitadas<select name="weeks_enabled">
 <option value="1">Solo esta semana</option><option value="2">Esta semana y la pasada</option>
 </select></label>
 <button type="submit">Guardar programación</button>
 </form>
-<p class="muted">Cada regla se aplica a todos los departamentos desde el lunes elegido hasta el siguiente cambio programado.</p>
+<p class="muted">Cada regla aplica al departamento indicado hasta su siguiente cambio programado. Los cambios futuros entran en vigor el día de inicio elegido. Por defecto, Mantenimiento inicia el jueves y Neumáticos y los demás departamentos el lunes.</p>
 <?php if ($schedules): ?>
-<div class="table-wrap"><table><thead><tr><th>Vigente desde</th><th>Semanas habilitadas</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas habilitadas</th></tr></thead><tbody>
 <?php foreach ($schedules as $schedule): ?>
-<tr><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td></tr>
+<tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td></tr>
 <?php endforeach; ?>
 </tbody></table></div>
 <?php endif; ?>
