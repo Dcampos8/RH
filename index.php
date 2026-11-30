@@ -92,6 +92,37 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
 <p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></section>
 <?php if (has_permission('sync_run')): ?><section class="card"><form class="sync" method="post" action="sync.php" onsubmit="return confirm('Sincronizar checadas y usuarios entre CHECADOR y el F19. ¿Continuar?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><button>Sincronizar ahora</button></form><p class="hint">La sincronización automática se configura en Configuración. No transfiere huellas ni limpia el reloj.</p></section><?php endif; ?>
 <section class="card stats"><div><b><?=count($rows)?></b><br>registros empleado/día</div><div><b><?=$totalPunches?></b><br>checadas</div><div><b><?=$lateDays?></b><br>días con retardo</div><div><b><?=$totalLateMinutes?></b><br>minutos cobrables</div><div><b>$<?=number_format((float)$totalPenalty, 2)?></b><br>descuento calculado</div></section>
-<section class="card scroll"><table><thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Horario</th><th>Entrada</th><th>Estado</th><th>Min. cobrables</th><th>Descuento</th><th>Salida comida</th><th>Regreso comida</th><th>Duración comida</th><th>Salida</th><th>Entrada extra</th><th>Salida extra</th><th>Tiempo extra</th></tr></thead><tbody>
-<?php foreach ($rows as $row): ?><tr><td><?=h($row['fecha'])?></td><td><?=h($row['empleado'])?></td><td><?=h($row['departamento'])?></td><td><?=h($row['horario'])?></td><td><?=h($row['entrada'])?></td><td><span class="badge <?=($row['estado']==='Retardo'?'badge-late':($row['estado']==='A tiempo'?'badge-ok':'badge-muted'))?>"><?=h($row['estado'])?></span></td><td><?=h($row['minutos'] ?? '—')?></td><td>$<?=number_format((float)$row['descuento'], 2)?></td><td><?=h($row['salida_comida'])?></td><td><?=h($row['regreso_comida'])?></td><td><?=h($row['comida'])?></td><td><?=h($row['salida'])?></td><td><?=h($row['entrada_extra'])?></td><td><?=h($row['salida_extra'])?></td><td><?=h($row['tiempo_extra'])?></td></tr><?php endforeach; ?>
+<?php
+$attendanceColumns = [
+    'fecha' => 'Fecha', 'empleado' => 'Empleado', 'departamento' => 'Departamento',
+    'horario' => 'Horario', 'entrada' => 'Entrada', 'estado' => 'Estado',
+    'minutos' => 'Min. cobrables', 'descuento' => 'Descuento', 'salida_comida' => 'Salida comida',
+    'regreso_comida' => 'Regreso comida', 'comida' => 'Duración comida', 'salida' => 'Salida',
+    'entrada_extra' => 'Entrada extra', 'salida_extra' => 'Salida extra', 'tiempo_extra' => 'Tiempo extra',
+];
+?>
+<section class="card attendance-results">
+<table class="attendance-table" role="table" aria-label="Resultados de asistencia">
+<thead role="rowgroup"><tr role="row">
+<?php foreach ($attendanceColumns as $key => $label): ?>
+<th scope="col" role="columnheader" class="attendance-<?=h($key)?>"><?=h($label)?></th>
+<?php endforeach; ?>
+</tr></thead>
+<tbody role="rowgroup">
+<?php foreach ($rows as $row): ?>
+<tr role="row">
+<?php foreach ($attendanceColumns as $key => $label): ?>
+<td role="cell" class="attendance-<?=h($key)?>">
+<span class="attendance-field-label" aria-hidden="true"><?=h($label)?></span>
+<?php if ($key === 'estado'): ?>
+<span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
+<?php elseif ($key === 'descuento'): ?>
+$<?=number_format((float)$row[$key], 2)?>
+<?php else: ?>
+<?=h($row[$key] ?? '—')?>
+<?php endif; ?>
+</td>
+<?php endforeach; ?>
+</tr>
+<?php endforeach; ?>
 </tbody></table></section></main></body></html>
