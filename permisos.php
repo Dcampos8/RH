@@ -23,6 +23,8 @@ $catalog = permission_catalog();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
 $users = [];
+$interviewsReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'interviews_view') IS NOT NULL
+    AND COL_LENGTH(N'dbo.rh_user_permissions', N'interviews_manage') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn();
 $seniorityReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'seniority_view')")->fetchColumn();
 $anniversariesReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'anniversaries_view')")->fetchColumn();
 $overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
@@ -95,6 +97,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 unset($values['seniority_view']);
             }
 
+            if (!$interviewsReady) {
+                unset($values['interviews_view'], $values['interviews_manage']);
+            } elseif ($values['interviews_manage']) {
+                $values['interviews_view'] = 1;
+            }
+
             $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WHERE user_id = ?');
             $existing->execute([$selectedId]);
             $fields = array_keys($values);
@@ -154,6 +162,14 @@ $branding = branding_settings($pdo);
 <?php if ($seniorityReady): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[seniority_view]" value="1" <?=$permissions['seniority_view'] ? 'checked' : ''?>><strong><?=h($catalog['seniority_view'])?></strong></label>
 <?php else: ?><p class="hint">Ejecuta sql/seniority_permissions.sql para habilitar este permiso.</p><?php endif; ?>
+</section><section class="card"><h2>Entrevistas y vacantes</h2>
+<?php if ($interviewsReady): ?>
+<div class="permission-grid">
+<?php foreach (['interviews_view', 'interviews_manage'] as $key): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
+<?php endforeach; ?>
+</div>
+<?php else: ?><p class="hint">Ejecuta sql/interviews.sql para habilitar estos permisos.</p><?php endif; ?>
 </section><section class="card"><h2>Módulo Horas extras</h2>
 <?php if ($overtimeReady): ?><div class="permission-grid">
 <?php foreach (['overtime_capture', 'overtime_review', 'overtime_periods'] as $key): ?>

@@ -1,0 +1,257 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/branding.php';
+require_once __DIR__ . '/module_tabs.php';
+require_once __DIR__ . '/recruiting_helpers.php';
+
+require_permission('interviews_view');
+
+$canManage = has_permission('interviews_manage');
+$tab = ($_GET['tab'] ?? '') === 'vacantes' ? 'vacantes' : 'entrevistas';
+$selectedId = (int)($_GET['id'] ?? 0);
+$periodFilter = (string)(int)($_GET['periodo'] ?? 0);
+$search = trim((string)($_GET['q'] ?? ''));
+$error = '';
+$rows = $periods = $notes = $history = $options = [];
+$selected = null;
+$pdo = null;
+$branding = branding_settings();
+
+try {
+    $pdo = db_admp24();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_permission('interviews_manage');
+        if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
+            throw new InvalidArgumentException('La solicitud venció. Recarga la página.');
+        }
+        $action = $_POST['action'] ?? '';
+        $pdo->beginTransaction();
+        if ($tab === 'vacantes' && $action === 'save') {
+            $data = recruiting_input(VACANCY_FIELDS);
+            if (!$selectedId) {
+                $selectedId = (int)recruiting_insert($pdo, 'rh_vacantes', $data + [
+                    'estatus' => 'Abierta', 'fecha_creacion' => date('Y-m-d'),
+                ]);
+                recruiting_insert($pdo, 'rh_vacante_periodos', [
+                    'id_vacante' => $selectedId, 'fecha_inicio' => date('Y-m-d H:i:s'),
+                ]);
+            } else {
+                recruiting_row($pdo, 'rh_vacantes', (string)$selectedId, true);
+                $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
+                $pdo->prepare("UPDATE dbo.rh_vacantes SET $set WHERE id = ?")->execute([...array_values($data), $selectedId]);
+            }
+        } elseif ($tab === 'vacantes' && $selectedId && $action === 'register_period') {
+            $vacancy = recruiting_row($pdo, 'rh_vacantes', (string)$selectedId, true);
+            if ($vacancy['fecha_cierre'] !== null || strcasecmp(trim($vacancy['estatus']), 'cerrada') === 0) {
+                throw new InvalidArgumentException('Reabre la vacante para iniciar un nuevo periodo.');
+            }
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_vacante_periodos WITH (UPDLOCK, HOLDLOCK)
+                WHERE id_vacante = ? AND fecha_cierre IS NULL');
+            $stmt->execute([$selectedId]);
+            $openCount = (int)$stmt->fetchColumn();
+            $stmt->closeCursor();
+            if ($openCount === 0) {
+                recruiting_insert($pdo, 'rh_vacante_periodos', [
+                    'id_vacante' => $selectedId, 'fecha_inicio' => date('Y-m-d H:i:s'),
+                ]);
+            }
+        } elseif ($tab === 'vacantes' && $selectedId && in_array($action, ['close', 'reopen'], true)) {
+            $vacancy = recruiting_row($pdo, 'rh_vacantes', (string)$selectedId, true);
+            recruiting_open_period($pdo, (string)$selectedId, $vacancy, $action === 'reopen');
+        } elseif ($tab === 'entrevistas' && $action === 'save') {
+            $data = recruiting_input(INTERVIEW_FIELDS);
+            $previous = $selectedId ? recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId, true) : [];
+            $period = (int)($_POST['rh_periodo_id'] ?? 0);
+            if ($period !== (int)($previous['rh_periodo_id'] ?? 0)) {
+                if (!empty($previous['rh_periodo_id'])) {
+                    throw new InvalidArgumentException('La entrevista ya está vinculada a un periodo.');
+                }
+                if ($period) {
+                    recruiting_row($pdo, 'rh_vacante_periodos', (string)$period, true);
+                }
+            }
+            $data['rh_periodo_id'] = $period ?: null;
+            if (!$selectedId) {
+                $selectedId = (int)recruiting_insert($pdo, 'rh_entrevistas', $data + ['creado_en' => date('Y-m-d H:i:s')]);
+            } else {
+                $set = implode(', ', array_map(static fn(string $column): string => "[$column] = ?", array_keys($data)));
+                $pdo->prepare("UPDATE dbo.rh_entrevistas SET $set WHERE id = ?")->execute([...array_values($data), $selectedId]);
+                foreach ($data as $key => $value) {
+                    if ((string)$value === (string)($previous[$key] ?? null)) {
+                        continue;
+                    }
+                    recruiting_insert($pdo, 'rh_entrevistas_log', [
+                        'id_aspirante' => $selectedId, 'campo_cambiado' => $key,
+                        'valor_anterior' => $previous[$key] ?? null, 'valor_nuevo' => $value,
+                        'fecha_movimiento' => date('Y-m-d H:i:s'),
+                    ]);
+                }
+            }
+        } elseif ($tab === 'entrevistas' && $action === 'note' && $selectedId) {
+            recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId, true);
+            $note = trim((string)($_POST['comment'] ?? ''));
+            if ($note === '' || preg_match_all('/./su', $note) > 4000) {
+                throw new InvalidArgumentException('Escribe un comentario de hasta 4000 caracteres.');
+            }
+            recruiting_insert($pdo, 'rh_entrevistas_comentarios', [
+                'id_aspirante' => $selectedId, 'comentario' => $note, 'fecha_registro' => date('Y-m-d H:i:s'),
+            ]);
+        } else {
+            throw new InvalidArgumentException('La acción seleccionada no está disponible.');
+        }
+        $pdo->commit();
+        header('Location: entrevistas.php?' . http_build_query(['tab' => $tab, 'id' => $selectedId, 'guardado' => 1]), true, 303);
+        exit;
+    }
+} catch (Throwable $exception) {
+    if ($pdo?->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('[Entrevistas] ' . $exception->getMessage());
+    $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : 'No se pudo guardar. Verifica la migración de Entrevistas y los permisos en ADMP24.';
+}
+
+if ($pdo !== null) {
+    try {
+        if ($tab === 'vacantes') {
+            $stmt = $pdo->prepare('SELECT id, nombre_puesto, departamento, estatus, fecha_creacion FROM dbo.rh_vacantes
+                WHERE nombre_puesto LIKE ? OR departamento LIKE ? ORDER BY fecha_creacion DESC, id DESC');
+            $stmt->execute(['%' . $search . '%', '%' . $search . '%']);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if ($selectedId) {
+                $selected = recruiting_row($pdo, 'rh_vacantes', (string)$selectedId);
+                $stmt = $pdo->prepare('SELECT p.*, (SELECT COUNT(*) FROM dbo.rh_entrevistas e WHERE e.rh_periodo_id = p.id) AS entrevistas
+                    FROM dbo.rh_vacante_periodos p WHERE p.id_vacante = ? ORDER BY p.fecha_inicio DESC, p.id DESC');
+                $stmt->execute([$selectedId]);
+                $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+        } else {
+            $stmt = $pdo->prepare('SELECT id, nombre, puesto, fecha_entrevista, estatus FROM dbo.rh_entrevistas
+                WHERE (nombre LIKE ? OR puesto LIKE ?) AND (? = 0 OR rh_periodo_id = ?)
+                ORDER BY fecha_entrevista DESC, id DESC');
+            $stmt->execute(['%' . $search . '%', '%' . $search . '%', $periodFilter, $periodFilter]);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if ($selectedId) {
+                $selected = recruiting_row($pdo, 'rh_entrevistas', (string)$selectedId);
+                $stmt = $pdo->prepare('SELECT comentario, fecha_registro FROM dbo.rh_entrevistas_comentarios WHERE id_aspirante = ? ORDER BY fecha_registro DESC, id DESC');
+                $stmt->execute([$selectedId]);
+                $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                $stmt = $pdo->prepare('SELECT campo_cambiado, valor_anterior, valor_nuevo, fecha_movimiento FROM dbo.rh_entrevistas_log WHERE id_aspirante = ? ORDER BY fecha_movimiento DESC, id DESC');
+                $stmt->execute([$selectedId]);
+                $history = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+            $options = $pdo->query('SELECT p.id, p.fecha_inicio, p.fecha_cierre, v.nombre_puesto
+                FROM dbo.rh_vacante_periodos p JOIN dbo.rh_vacantes v ON v.id = p.id_vacante
+                ORDER BY p.fecha_inicio DESC, p.id DESC')->fetchAll(PDO::FETCH_ASSOC);
+        }
+    } catch (Throwable $exception) {
+        error_log('[Entrevistas] ' . $exception->getMessage());
+        $error = $error ?: 'No se pudo consultar el módulo. Verifica sql/interviews.sql y el acceso a ADMP24.';
+    }
+}
+
+$schema = $tab === 'vacantes' ? VACANCY_FIELDS : INTERVIEW_FIELDS;
+$closed = $selected && ($selected['fecha_cierre'] ?? null) !== null;
+if ($selected && $tab === 'vacantes') {
+    $closed = $closed || strcasecmp(trim($selected['estatus']), 'cerrada') === 0;
+}
+?>
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrevistas y vacantes</title><link rel="stylesheet" href="assets/app.css"><link rel="icon" href="favicon.php" sizes="any">
+<style>.recruiting-fields label{flex:1 1 220px;min-width:0}.recruiting-fields :is(input,textarea,select){width:100%;min-width:0}.recruiting-notes{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+</head><body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
+<div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
+<?php render_module_tabs('interviews'); ?>
+<h1>Entrevistas y vacantes</h1>
+<nav class="module-tabs" aria-label="Secciones de reclutamiento">
+<?php foreach (['entrevistas' => 'Entrevistas', 'vacantes' => 'Vacantes'] as $key => $label): ?>
+<a href="entrevistas.php?tab=<?=h($key)?>" <?=$tab === $key ? 'aria-current="page"' : ''?>><?=h($label)?></a>
+<?php endforeach; ?>
+</nav>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php if (isset($_GET['guardado'])): ?><p class="ok" role="status">Cambios guardados.</p><?php endif; ?>
+
+<section class="card">
+<form method="get" class="filters">
+<input type="hidden" name="tab" value="<?=h($tab)?>">
+<?php if ($periodFilter !== '0'): ?><input type="hidden" name="periodo" value="<?=h($periodFilter)?>"><?php endif; ?>
+<label>Buscar<input type="search" name="q" value="<?=h($search)?>"></label>
+<button type="submit">Buscar</button>
+<?php if ($periodFilter !== '0'): ?><a href="entrevistas.php">Ver todas las entrevistas</a><?php endif; ?>
+<?php if ($canManage): ?><a class="button" href="entrevistas.php?tab=<?=h($tab)?>&amp;nuevo=1">Nueva <?=$tab === 'vacantes' ? 'vacante' : 'entrevista'?></a><?php endif; ?>
+</form>
+<?php if ($periodFilter !== '0'): ?><p>Entrevistas del periodo <?=h($periodFilter)?></p><?php endif; ?>
+<?php if ($rows): ?>
+<div class="table-wrap"><table>
+<thead><tr><th><?=$tab === 'vacantes' ? 'Puesto' : 'Aspirante'?></th><th><?=$tab === 'vacantes' ? 'Departamento' : 'Puesto'?></th><th>Fecha</th><th>Estatus</th></tr></thead>
+<tbody><?php foreach ($rows as $row): ?>
+<tr><td><a href="entrevistas.php?tab=<?=h($tab)?>&amp;id=<?=h($row['id'])?><?= $periodFilter !== '0' ? '&amp;periodo=' . h($periodFilter) : '' ?>"><?=h($row['nombre_puesto'] ?? $row['nombre'])?></a></td>
+<td><?=h($row['departamento'] ?? $row['puesto'] ?? '—')?></td>
+<td><?=h($row['fecha_creacion'] ?? $row['fecha_entrevista'] ?? '—')?></td><td><?=h($row['estatus'] ?? '—')?></td></tr>
+<?php endforeach; ?></tbody></table></div>
+<?php else: ?><p>No hay registros para esta consulta.</p><?php endif; ?>
+</section>
+
+<?php if ($selected || ($canManage && !$selectedId && isset($_GET['nuevo']))): ?>
+<section class="card">
+<h2><?=h($selected['nombre_puesto'] ?? $selected['nombre'] ?? ($tab === 'vacantes' ? 'Nueva vacante' : 'Nueva entrevista'))?></h2>
+<?php if ($canManage): ?>
+<form method="post" class="filters recruiting-fields">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="save">
+<?php recruiting_fields($schema, $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
+    ? $_POST : ($selected ?? ($tab === 'vacantes' ? ['numero_posiciones' => 1] : ['fecha_entrevista' => date('Y-m-d'), 'estatus' => 'Programada']))); ?>
+<?php if ($tab === 'entrevistas'): ?>
+<?php if (!empty($selected['rh_periodo_id'])): ?>
+<input type="hidden" name="rh_periodo_id" value="<?=h($selected['rh_periodo_id'])?>">
+<p>Periodo de vacante <?=h($selected['rh_periodo_id'])?></p>
+<?php else: ?>
+<label>Vacante y periodo<select name="rh_periodo_id"><option value="0">Sin vincular</option>
+<?php foreach ($options as $option): ?>
+<option value="<?=h($option['id'])?>" <?= (string)$option['id'] === (string)($_POST['rh_periodo_id'] ?? $periodFilter) ? 'selected' : '' ?>><?=h($option['nombre_puesto'])?> · <?=h(substr((string)$option['fecha_inicio'], 0, 10))?> · <?=h($option['fecha_cierre'] ? 'Cerrado' : 'Abierto')?></option>
+<?php endforeach; ?></select></label>
+<?php endif; ?>
+<?php endif; ?>
+<button type="submit">Guardar</button>
+</form>
+<?php else: ?>
+<dl><?php foreach ($schema as $field => [$label]): ?><dt><?=h($label)?></dt><dd><?=h($selected[$field] ?? '—')?></dd><?php endforeach; ?></dl>
+<?php endif; ?>
+<?php if ($selected && $tab === 'vacantes' && $canManage): ?>
+<form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<?php if (!$closed && !in_array(null, array_column($periods, 'fecha_cierre'), true)): ?>
+<button type="submit" name="action" value="register_period">Registrar periodo abierto</button>
+<?php endif; ?>
+<button type="submit" name="action" value="<?=$closed ? 'reopen' : 'close'?>"><?=$closed ? 'Reabrir vacante' : 'Cerrar periodo'?></button></form>
+<?php endif; ?>
+</section>
+<?php endif; ?>
+
+<?php if ($selected && $tab === 'vacantes'): ?>
+<section class="card"><h2>Historial de periodos</h2>
+<?php if (!$periods): ?><p>Esta vacante aún no tiene periodos registrados.</p><?php endif; ?>
+<?php foreach ($periods as $period): ?>
+<details class="card">
+<summary><?=h($period['fecha_inicio'])?> a <?=h($period['fecha_cierre'] ?? 'abierto')?> · <?=h($period['entrevistas'])?> entrevistas</summary>
+<p><a href="entrevistas.php?periodo=<?=h($period['id'])?>">Consultar entrevistas del periodo</a></p>
+<?php $snapshot = json_decode((string)$period['rh_datos_cierre'], true); ?>
+<?php if (is_array($snapshot)): ?>
+<dl><?php foreach (VACANCY_FIELDS as $field => [$label]): ?><dt><?=h($label)?></dt><dd><?=h($snapshot[$field] ?? '—')?></dd><?php endforeach; ?></dl>
+<?php elseif ($period['fecha_cierre'] !== null): ?><p>Este periodo anterior conserva sus fechas y no tiene una copia de los datos al cierre.</p><?php endif; ?>
+</details>
+<?php endforeach; ?>
+</section>
+<?php elseif ($selected && $tab === 'entrevistas'): ?>
+<section class="card"><h2>Comentarios</h2>
+<?php if (!empty($selected['comentarios'])): ?><p class="recruiting-notes"><?=h($selected['comentarios'])?></p><?php endif; ?>
+<?php foreach ($notes as $note): ?><p class="recruiting-notes"><strong><?=h($note['fecha_registro'])?></strong><br><?=h($note['comentario'])?></p><?php endforeach; ?>
+<?php if ($canManage): ?><form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<label>Nuevo comentario<textarea name="comment" maxlength="4000" required></textarea></label><button type="submit" name="action" value="note">Agregar comentario</button></form><?php endif; ?>
+</section>
+<section class="card"><h2>Historial de cambios</h2>
+<?php if (!$history): ?><p>No hay cambios registrados.</p><?php endif; ?>
+<?php foreach ($history as $change): ?><p><strong><?=h(INTERVIEW_FIELDS[$change['campo_cambiado']][0] ?? $change['campo_cambiado'])?></strong> · <?=h($change['fecha_movimiento'])?><br><?=h($change['valor_anterior'] ?? '—')?> → <?=h($change['valor_nuevo'] ?? '—')?></p><?php endforeach; ?>
+</section>
+<?php endif; ?>
+</main></body></html>

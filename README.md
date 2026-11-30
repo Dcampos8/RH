@@ -27,6 +27,12 @@ En **Cumpleaños y aniversarios**, **Descargar Excel** genera dos hojas con las 
 
 Ejecuta `sql/seniority_permissions.sql` en CHECADOR y asigna **Consultar y exportar antigüedad del personal** desde **Configuración → Permisos**. El módulo muestra los años, meses y días transcurridos desde `fecha_ingreso_t` hasta la fecha de corte para los empleados activos con fecha válida. Ambos reportes de personal requieren `zip` y `dom` en PHP para descargar Excel.
 
+## Entrevistas y vacantes
+
+Ejecuta `sql/interviews.sql` y asigna consulta o gestión desde **Configuración → Permisos**. La gestión incluye consulta. La cuenta SQL de ADMP24 requiere lectura y escritura en `rh_entrevistas`, `rh_entrevistas_comentarios`, `rh_entrevistas_log`, `rh_vacantes` y `rh_vacante_periodos`.
+
+Al cerrar una vacante se guarda una copia de sus datos en el periodo correspondiente. Al reabrirla comienza un periodo nuevo. Las entrevistas antiguas quedan disponibles y se pueden vincular manualmente a un periodo. Los periodos antiguos sin copia conservan sus fechas.
+
 ## Horas extras
 
 Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con hojas por semana y departamento y hasta 12 empleados por hoja. El servidor PHP requiere las extensiones `zip` y `dom` y permiso de escritura en su directorio temporal.

@@ -49,6 +49,8 @@ function permission_catalog(): array
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
         'overtime_review' => 'Revisar horas extras de todos los departamentos',
         'overtime_periods' => 'Programar semanas de captura',
+        'interviews_view' => 'Consultar entrevistas y vacantes',
+        'interviews_manage' => 'Gestionar entrevistas, comentarios y vacantes',
         'seniority_view' => 'Consultar y exportar antigüedad del personal',
         'anniversaries_view' => 'Consultar cumpleaños y aniversarios laborales',
         'legal_notifications_view' => 'Acceder al módulo Notificaciones legales (consulta)',
@@ -81,6 +83,7 @@ function current_user_permissions(): array
             // A missing permission table never grants elevated access.
         }
     }
+    if ($permissions['interviews_manage']) $permissions['interviews_view'] = true;
     if ($permissions['employee_create']) $permissions['employee_view'] = true;
     if ($permissions['schedule_manage']) $permissions['schedule_view'] = true;
     if ($permissions['legal_notifications_manage']) $permissions['legal_notifications_view'] = true;
@@ -120,6 +123,7 @@ function default_user_route(): string
         'legal_notifications_view' => 'notificaciones_legales.php',
         'anniversaries_view' => 'aniversarios.php',
         'seniority_view' => 'antiguedad.php',
+        'interviews_view' => 'entrevistas.php',
         'overtime_capture' => 'horas_extras.php',
         'overtime_review' => 'horas_extras.php',
         'overtime_periods' => 'horas_extras.php',

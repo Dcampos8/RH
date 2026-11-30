@@ -1,0 +1,147 @@
+<?php
+declare(strict_types=1);
+
+const INTERVIEW_FIELDS = [
+    'nombre' => ['Nombre del aspirante', 100, true],
+    'puesto' => ['Puesto', 100, true],
+    'fecha_entrevista' => ['Fecha de entrevista', 'date', true],
+    'estatus' => ['Estatus', 150, false],
+    'telefono' => ['Teléfono', 20, false],
+    'recomendado_por' => ['Recomendado por', 150, false],
+    'fecha_contratacion' => ['Fecha de contratación', 'date', false],
+    'motivo_rechazo' => ['Motivo de rechazo', 150, false],
+    'medio_postulacion' => ['Medio de postulación', 100, false],
+];
+
+const VACANCY_FIELDS = [
+    'nombre_puesto' => ['Puesto', 100, true],
+    'departamento' => ['Departamento', 200, false],
+    'numero_posiciones' => ['Número de posiciones', 'integer', true],
+    'dias_para_cubrir' => ['Días para cubrir', 'integer', false],
+    'fecha_requisicion' => ['Fecha de requisición', 'date', false],
+    'reclutador' => ['Reclutador', 300, false],
+    'salario' => ['Salario', 'decimal', false],
+    'comentarios' => ['Comentarios', 1000, false],
+    'fecha_vencimiento' => ['Fecha de vencimiento', 'date', false],
+];
+
+function recruiting_input(array $fields): array
+{
+    $result = [];
+    foreach ($fields as $key => [$label, $type, $required]) {
+        $value = trim(is_string($_POST[$key] ?? null) ? $_POST[$key] : '');
+        if ($value === '' && !$required) {
+            $result[$key] = null;
+            continue;
+        }
+        $valid = match ($type) {
+            'date' => ($date = DateTimeImmutable::createFromFormat('!Y-m-d', $value)) && $date->format('Y-m-d') === $value,
+            'integer' => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $key === 'numero_posiciones' ? 1 : 0, 'max_range' => 2147483647]]) !== false,
+            'decimal' => (bool)preg_match('/^\d{1,7}(?:\.\d{1,2})?$/D', $value),
+            default => $value !== '' && preg_match_all('/./us', $value) <= $type,
+        };
+        if (!$valid) {
+            throw new InvalidArgumentException('Revisa el campo «' . $label . '».');
+        }
+        $result[$key] = $value;
+    }
+    return $result;
+}
+
+function recruiting_insert(PDO $pdo, string $table, array $data): string
+{
+    // All table and column identifiers come from the module, never from requests.
+    $identity = (int)$pdo->query("SELECT COLUMNPROPERTY(OBJECT_ID(N'dbo.$table'), 'id', 'IsIdentity')")->fetchColumn();
+    if (!$identity) {
+        $data['id'] = $pdo->query("SELECT COALESCE(MAX(id), 0) + 1 FROM dbo.$table WITH (UPDLOCK, HOLDLOCK)")->fetchColumn();
+    }
+    $columns = implode(', ', array_map(static fn(string $column): string => '[' . $column . ']', array_keys($data)));
+    $values = implode(', ', array_fill(0, count($data), '?'));
+    $stmt = $pdo->prepare("DECLARE @inserted TABLE (id bigint);
+        INSERT INTO dbo.$table ($columns) OUTPUT INSERTED.id INTO @inserted VALUES ($values);
+        SELECT id FROM @inserted;");
+    $stmt->execute(array_values($data));
+    while ($stmt->columnCount() === 0 && $stmt->nextRowset()) {
+    }
+    $id = $stmt->fetchColumn();
+    $stmt->closeCursor();
+    if ($id === false) {
+        throw new RuntimeException('No se pudo recuperar el folio generado.');
+    }
+    return (string)$id;
+}
+
+function recruiting_row(PDO $pdo, string $table, string $id, bool $lock = false): array
+{
+    $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
+    $stmt = $pdo->prepare("SELECT * FROM dbo.$table$hint WHERE id = ?");
+    $stmt->execute([$id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt->closeCursor();
+    if (!$row) {
+        throw new InvalidArgumentException('El registro seleccionado ya no está disponible.');
+    }
+    return $row;
+}
+
+function recruiting_open_period(PDO $pdo, string $id, array $vacancy, bool $reopen): void
+{
+    $stmt = $pdo->prepare('SELECT TOP (1) id FROM dbo.rh_vacante_periodos WITH (UPDLOCK, HOLDLOCK)
+        WHERE id_vacante = ? AND fecha_cierre IS NULL ORDER BY id DESC');
+    $stmt->execute([$id]);
+    $open = $stmt->fetchColumn();
+    $stmt->closeCursor();
+    $closed = $vacancy['fecha_cierre'] !== null || strcasecmp(trim($vacancy['estatus']), 'cerrada') === 0;
+    if ($closed !== $reopen) {
+        throw new InvalidArgumentException('El estado de la vacante cambió. Recarga antes de continuar.');
+    }
+    if ($reopen) {
+        if ($open !== false) {
+            throw new InvalidArgumentException('La vacante tiene un periodo abierto y un estatus de cierre. Revisa su historial.');
+        }
+        $history = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_vacante_periodos WHERE id_vacante = ?');
+        $history->execute([$id]);
+        $hasHistory = (int)$history->fetchColumn() > 0;
+        $history->closeCursor();
+        if (!$hasHistory && $vacancy['fecha_cierre'] !== null) {
+            recruiting_insert($pdo, 'rh_vacante_periodos', [
+                'id_vacante' => $id, 'fecha_inicio' => $vacancy['fecha_creacion'] ?? $vacancy['fecha_cierre'],
+                'fecha_cierre' => $vacancy['fecha_cierre'],
+                'rh_datos_cierre' => json_encode($vacancy, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ]);
+        }
+        recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => date('Y-m-d H:i:s')]);
+        $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Abierta', fecha_cierre = NULL WHERE id = ?")->execute([$id]);
+        return;
+    }
+    $now = date('Y-m-d H:i:s');
+    if ($open === false) {
+        $open = recruiting_insert($pdo, 'rh_vacante_periodos', ['id_vacante' => $id, 'fecha_inicio' => $vacancy['fecha_creacion'] ?? $now]);
+    }
+    $pdo->prepare("UPDATE dbo.rh_vacantes SET estatus = 'Cerrada', fecha_cierre = ? WHERE id = ?")->execute([substr($now, 0, 10), $id]);
+    $updated = recruiting_row($pdo, 'rh_vacantes', $id);
+    $snapshot = json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $pdo->prepare('UPDATE dbo.rh_vacante_periodos SET fecha_cierre = ?, rh_datos_cierre = ? WHERE id = ?')
+        ->execute([$now, $snapshot, $open]);
+}
+
+function recruiting_fields(array $schema, array $values): void
+{
+    foreach ($schema as $key => [$label, $type, $required]) {
+        $value = $values[$key] ?? '';
+        $inputType = match ($type) { 'date' => 'date', 'integer', 'decimal' => 'number', default => 'text' };
+        ?>
+        <label><?=h($label)?>
+            <?php if ($key === 'comentarios'): ?>
+                <textarea name="<?=h($key)?>" maxlength="<?=h($type)?>"><?=h($value)?></textarea>
+            <?php else: ?>
+                <input name="<?=h($key)?>" type="<?=$inputType?>" value="<?=h($value)?>"
+                    <?=is_int($type) ? 'maxlength="' . $type . '"' : ''?>
+                    <?=$type === 'decimal' ? 'step="0.01" min="0"' : ''?>
+                    <?=$type === 'integer' ? 'step="1" min="' . ($key === 'numero_posiciones' ? 1 : 0) . '"' : ''?>
+                    <?=$required ? 'required' : ''?>>
+            <?php endif; ?>
+        </label>
+        <?php
+    }
+}
