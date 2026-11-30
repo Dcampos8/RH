@@ -20,8 +20,8 @@ $error = '';
 try {
     [, $name] = overtime_employee_columns(true);
     $stmt = db_admp24()->query("SELECT $name AS empleado, d.departamento,
-            SUBSTRING(LTRIM(RTRIM(e.RFC)), 5, 6) AS nacimiento_rfc,
-            CONVERT(char(10), TRY_CONVERT(date, e.fecha_ingreso_t), 23) AS ingreso
+            SUBSTRING(LTRIM(RTRIM(CONVERT(nvarchar(64), e.[RFC]))), 5, 6) AS nacimiento_rfc,
+            CONVERT(nvarchar(64), e.[fecha_ingreso_t], 126) AS ingreso
         FROM dbo.cat_empleados AS e
         LEFT JOIN dbo.cat_departamentos AS d ON d.id_departamento = e.id_departamento
         WHERE e.estatus = 'A'");
@@ -35,11 +35,19 @@ try {
                 $events['birthdays'][] = $person + ['day' => $birthDay];
             }
         }
-        if ($row['ingreso'] !== null) {
-            $hired = new DateTimeImmutable($row['ingreso']);
-            $years = (int)$today->format('Y') - (int)$hired->format('Y');
-            if ($years > 0 && (int)$hired->format('n') === $month) {
-                $events['anniversaries'][] = $person + ['day' => (int)$hired->format('j'), 'years' => $years];
+        $ingreso = trim((string)$row['ingreso']);
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/D', $ingreso, $date)
+            || preg_match('/^(\d{4})(\d{2})(\d{2})$/D', $ingreso, $date)) {
+            [, $year, $hiredMonth, $hiredDay] = array_map('intval', $date);
+        } elseif (preg_match('~^(\d{1,2})/(\d{1,2})/(\d{4})$~D', $ingreso, $date)) {
+            [, $hiredDay, $hiredMonth, $year] = array_map('intval', $date);
+        } else {
+            continue;
+        }
+        if (checkdate($hiredMonth, $hiredDay, $year)) {
+            $years = (int)$today->format('Y') - $year;
+            if ($years > 0 && $hiredMonth === $month) {
+                $events['anniversaries'][] = $person + ['day' => $hiredDay, 'years' => $years];
             }
         }
     }
@@ -50,6 +58,15 @@ try {
 } catch (Throwable $exception) {
     error_log('Cumpleaños y aniversarios: ' . $exception->getMessage());
     $error = 'No se pudo consultar el catálogo de empleados de ADMP24.';
+    if (is_admin_user()) {
+        $sqlCode = $exception instanceof PDOException ? (int)($exception->errorInfo[1] ?? 0) : 0;
+        $error .= match ($sqlCode) {
+            207 => ' Revisa los nombres de RFC, fecha_ingreso_t y las columnas de nombre configuradas para Horas extras.',
+            208 => ' Revisa que la conexión apunte a ADMP24 y que existan dbo.cat_empleados y dbo.cat_departamentos.',
+            229 => ' El usuario de SQL Server necesita permiso SELECT en los catálogos de ADMP24.',
+            default => ' Revisa el registro de errores de PHP para ver el detalle.',
+        };
+    }
 }
 ?>
 <!doctype html>
