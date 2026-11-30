@@ -21,6 +21,12 @@ El módulo **Notificaciones legales** es una pestaña independiente y usa la mis
 
 Ejecuta `sql/anniversaries_permissions.sql` en CHECADOR y habilita **Consultar cumpleaños y aniversarios laborales** desde **Administración → Permisos**. El módulo consulta empleados activos de ADMP24 y usa las mismas columnas de nombre configuradas para Horas extras. Los cumpleaños muestran día y mes obtenidos del RFC. Los aniversarios muestran día, mes y años cumplidos durante el año actual según `fecha_ingreso_t`. Las fechas inválidas se omiten.
 
+En **Cumpleaños y aniversarios**, **Descargar Excel** genera dos hojas con las listas del mes seleccionado.
+
+## Antigüedad del personal
+
+Ejecuta `sql/seniority_permissions.sql` en CHECADOR y asigna **Consultar y exportar antigüedad del personal** desde **Administración → Permisos**. El módulo muestra los años, meses y días transcurridos desde `fecha_ingreso_t` hasta la fecha de corte para los empleados activos con fecha válida. Ambos reportes de personal requieren `zip` y `dom` en PHP para descargar Excel.
+
 ## Horas extras
 
 Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con hojas por semana y departamento y hasta 12 empleados por hoja. El servidor PHP requiere las extensiones `zip` y `dom` y permiso de escritura en su directorio temporal.

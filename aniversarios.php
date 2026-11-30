@@ -4,7 +4,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/module_tabs.php';
-require_once __DIR__ . '/overtime_helpers.php';
+require_once __DIR__ . '/staff_helpers.php';
+require_once __DIR__ . '/staff_xlsx.php';
 
 require_permission('anniversaries_view');
 
@@ -18,13 +19,7 @@ $events = ['birthdays' => [], 'anniversaries' => []];
 $error = '';
 
 try {
-    [, $name] = overtime_employee_columns(true);
-    $stmt = db_admp24()->query("SELECT $name AS empleado, d.departamento,
-            SUBSTRING(LTRIM(RTRIM(CONVERT(nvarchar(64), e.[RFC]))), 5, 6) AS nacimiento_rfc,
-            CONVERT(nvarchar(64), e.[fecha_ingreso_t], 126) AS ingreso
-        FROM dbo.cat_empleados AS e
-        LEFT JOIN dbo.cat_departamentos AS d ON d.id_departamento = e.id_departamento
-        WHERE e.estatus = 'A'");
+    $stmt = active_staff(db_admp24(), true);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $person = ['name' => $row['empleado'], 'department' => $row['departamento'] ?? '—'];
         $birth = (string)$row['nacimiento_rfc'];
@@ -35,19 +30,11 @@ try {
                 $events['birthdays'][] = $person + ['day' => $birthDay];
             }
         }
-        $ingreso = trim((string)$row['ingreso']);
-        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/D', $ingreso, $date)
-            || preg_match('/^(\d{4})(\d{2})(\d{2})$/D', $ingreso, $date)) {
-            [, $year, $hiredMonth, $hiredDay] = array_map('intval', $date);
-        } elseif (preg_match('~^(\d{1,2})/(\d{1,2})/(\d{4})$~D', $ingreso, $date)) {
-            [, $hiredDay, $hiredMonth, $year] = array_map('intval', $date);
-        } else {
-            continue;
-        }
-        if (checkdate($hiredMonth, $hiredDay, $year)) {
-            $years = (int)$today->format('Y') - $year;
-            if ($years > 0 && $hiredMonth === $month) {
-                $events['anniversaries'][] = $person + ['day' => $hiredDay, 'years' => $years];
+        $hired = staff_hire_date($row['ingreso']);
+        if ($hired !== null && (int)$hired->format('n') === $month) {
+            $years = (int)$today->format('Y') - (int)$hired->format('Y');
+            if ($years > 0) {
+                $events['anniversaries'][] = $person + ['day' => (int)$hired->format('j'), 'years' => $years];
             }
         }
     }
@@ -68,6 +55,31 @@ try {
         };
     }
 }
+$sections = ['birthdays' => 'Cumpleaños', 'anniversaries' => 'Aniversarios laborales'];
+$exportError = '';
+if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
+    $tables = [];
+    foreach ($sections as $type => $title) {
+        $header = ['Fecha', 'Empleado', 'Departamento'];
+        if ($type === 'anniversaries') {
+            $header[] = 'Años en ' . $today->format('Y');
+        }
+        $tables[$title][] = $header;
+        foreach ($events[$type] as $event) {
+            $row = [sprintf('%02d/%02d', $event['day'], $month), $event['name'], $event['department']];
+            if ($type === 'anniversaries') {
+                $row[] = $event['years'];
+            }
+            $tables[$title][] = $row;
+        }
+    }
+    try {
+        download_staff_xlsx(sprintf('aniversarios_%02d.xlsx', $month), $tables);
+    } catch (RuntimeException $exception) {
+        $exportError = $exception->getMessage();
+    }
+}
+
 ?>
 <!doctype html>
 <html lang="es">
@@ -76,6 +88,11 @@ try {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cumpleaños y aniversarios</title>
 <link rel="stylesheet" href="assets/app.css">
+<style>
+.anniversary-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+.anniversary-columns .table-wrap { overflow-x:auto; }
+@media (max-width:850px) { .anniversary-columns { grid-template-columns:1fr; } }
+</style>
 <link rel="icon" href="favicon.php" sizes="any">
 </head>
 <body style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>">
@@ -90,11 +107,14 @@ try {
 <?php endforeach; ?>
 </select></label>
 <button type="submit">Consultar</button>
+<button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
+<?php if ($exportError): ?><p class="error" role="alert"><?=h($exportError)?></p><?php endif; ?>
 <?php if ($error): ?>
 <p class="error" role="alert"><?=h($error)?></p>
 <?php else: ?>
-<?php foreach (['birthdays' => 'Cumpleaños', 'anniversaries' => 'Aniversarios laborales'] as $type => $title): ?>
+<div class="anniversary-columns">
+<?php foreach ($sections as $type => $title): ?>
 <section class="card">
 <h2><?=h($title)?></h2>
 <?php if ($events[$type]): ?>
@@ -110,6 +130,7 @@ try {
 <?php else: ?><p>No hay registros para el mes seleccionado.</p><?php endif; ?>
 </section>
 <?php endforeach; ?>
+</div>
 <?php endif; ?>
 </main>
 </body>

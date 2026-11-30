@@ -11,6 +11,7 @@ $catalog = permission_catalog();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
 $users = [];
+$seniorityReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'seniority_view')")->fetchColumn();
 $anniversariesReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'anniversaries_view')")->fetchColumn();
 $overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_review') IS NOT NULL
@@ -78,6 +79,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 unset($values['anniversaries_view']);
             }
 
+            if (!$seniorityReady) {
+                unset($values['seniority_view']);
+            }
+
             $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WHERE user_id = ?');
             $existing->execute([$selectedId]);
             $fields = array_keys($values);
@@ -133,6 +138,10 @@ $branding = branding_settings($pdo);
 <?php if ($anniversariesReady): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[anniversaries_view]" value="1" <?=$permissions['anniversaries_view'] ? 'checked' : ''?>><strong><?=h($catalog['anniversaries_view'])?></strong></label>
 <?php else: ?><p class="hint">Ejecuta sql/anniversaries_permissions.sql para habilitar este permiso.</p><?php endif; ?>
+</section><section class="card"><h2>Antigüedad del personal</h2>
+<?php if ($seniorityReady): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[seniority_view]" value="1" <?=$permissions['seniority_view'] ? 'checked' : ''?>><strong><?=h($catalog['seniority_view'])?></strong></label>
+<?php else: ?><p class="hint">Ejecuta sql/seniority_permissions.sql para habilitar este permiso.</p><?php endif; ?>
 </section><section class="card"><h2>Módulo Horas extras</h2>
 <?php if ($overtimeReady): ?><div class="permission-grid">
 <?php foreach (['overtime_capture', 'overtime_review', 'overtime_periods'] as $key): ?>
