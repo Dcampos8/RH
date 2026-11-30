@@ -47,7 +47,10 @@ function permission_catalog(): array
         'settings_manage' => 'Cambiar configuración y marca del portal',
         'sync_run' => 'Ejecutar sincronización con el reloj',
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
-        'overtime_review' => 'Revisar horas extras de todos los departamentos',
+        'overtime_review' => 'Consultar horas extras de todos los departamentos',
+        'calendar_view' => 'Consultar calendario laboral',
+        'calendar_manage' => 'Administrar calendario laboral',
+        'overtime_approve' => 'Aprobar o rechazar horas extras',
         'overtime_periods' => 'Programar semanas de captura',
         'interviews_view' => 'Consultar entrevistas y vacantes',
         'interviews_manage' => 'Gestionar entrevistas, comentarios y vacantes',
@@ -67,7 +70,7 @@ function current_user_permissions(): array
 {
     static $cache = [];
     $userId = (int)($_SESSION['app_user_id'] ?? 0);
-    if (is_admin_user()) return array_fill_keys(array_keys(permission_catalog()), true);
+    if (is_admin_user()) return array_replace(array_fill_keys(array_keys(permission_catalog()), true), ['overtime_approve' => false]);
     if (isset($cache[$userId])) return $cache[$userId];
 
     $permissions = array_fill_keys(array_keys(permission_catalog()), false);
@@ -83,6 +86,8 @@ function current_user_permissions(): array
             // A missing permission table never grants elevated access.
         }
     }
+    if ($permissions['calendar_manage']) $permissions['calendar_view'] = true;
+    if ($permissions['overtime_approve']) $permissions['overtime_review'] = true;
     if ($permissions['interviews_manage']) $permissions['interviews_view'] = true;
     if ($permissions['employee_create']) $permissions['employee_view'] = true;
     if ($permissions['schedule_manage']) $permissions['schedule_view'] = true;
@@ -98,6 +103,7 @@ function current_user_permissions(): array
 function has_permission(string $permission): bool
 {
     if (!array_key_exists($permission, permission_catalog())) return false;
+    if ($permission === 'overtime_approve' && is_admin_user()) return false;
     if (is_admin_user()) return true;
     return current_user_permissions()[$permission] ?? false;
 }
@@ -126,6 +132,7 @@ function default_user_route(): string
         'interviews_view' => 'entrevistas.php',
         'overtime_capture' => 'horas_extras.php',
         'overtime_review' => 'horas_extras.php',
+        'calendar_view' => 'calendario.php',
         'overtime_periods' => 'horas_extras.php',
     ] as $permission => $route) {
         if (has_permission($permission)) return $route;

@@ -1,0 +1,81 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/branding.php';
+require_once __DIR__ . '/module_tabs.php';
+
+require_permission('calendar_view');
+$manage = has_permission('calendar_manage');
+$year = filter_input(INPUT_GET, 'anio', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1900, 'max_range' => 9998]]) ?: (int)date('Y');
+$error = '';
+$rows = [];
+$selected = null;
+$types = [0 => 'Festivo sin descanso obligatorio', 1 => 'No laborable'];
+$branding = branding_settings();
+try {
+    $pdo = db();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_permission('calendar_manage');
+        if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
+            throw new InvalidArgumentException('La solicitud venció. Recarga la página.');
+        }
+        $input = (string)($_POST['fecha'] ?? '');
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input);
+        $name = trim((string)($_POST['nombre'] ?? ''));
+        $type = (string)($_POST['tipo'] ?? '');
+        $action = (string)($_POST['action'] ?? '');
+        if (!$date || $date->format('Y-m-d') !== $input || !in_array($action, ['save','delete'], true)) {
+            throw new InvalidArgumentException('Selecciona una fecha válida.');
+        }
+        $pdo->beginTransaction();
+        if ($action === 'delete') {
+            $pdo->prepare('DELETE FROM dbo.rh_calendar WHERE fecha = ?')->execute([$input]);
+        } else {
+            if (!preg_match('/^.{1,150}$/uD', $name) || !in_array($type, ['0','1'], true)) {
+                throw new InvalidArgumentException('Indica el nombre y tipo de día.');
+            }
+            $stmt = $pdo->prepare('UPDATE dbo.rh_calendar WITH (UPDLOCK, HOLDLOCK) SET nombre = ?, no_laborable = ? WHERE fecha = ?');
+            $stmt->execute([$name, $type, $input]);
+            if ($stmt->rowCount() === 0) {
+                $pdo->prepare('INSERT INTO dbo.rh_calendar (nombre, no_laborable, fecha) VALUES (?, ?, ?)')->execute([$name, $type, $input]);
+            }
+        }
+        audit_event('CALENDAR_CHANGED', ($action === 'delete' ? 'Eliminó ' : 'Guardó ') . $input, (int)$_SESSION['app_user_id']);
+        $pdo->commit();
+        header('Location: calendario.php?anio=' . $date->format('Y'), true, 303);
+        exit;
+    }
+    $stmt = $pdo->prepare('SELECT CONVERT(char(10), fecha, 23) AS fecha, nombre, no_laborable FROM dbo.rh_calendar WHERE fecha >= ? AND fecha < ? ORDER BY fecha');
+    $stmt->execute([$year . '-01-01', ($year + 1) . '-01-01']);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as $row) {
+        if ($row['fecha'] === ($_GET['editar'] ?? null)) $selected = $row;
+    }
+} catch (Throwable $exception) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+    error_log('[Calendario] ' . $exception->getMessage());
+    $error = $exception instanceof InvalidArgumentException ? $exception->getMessage() : 'No se pudo acceder al calendario. Verifica sql/portal_improvements.sql.';
+}
+?>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Calendario laboral</title><link rel="stylesheet" href="assets/app.css"></head>
+<body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
+<div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'])?></div></div>
+<?php render_module_tabs('calendar'); ?>
+<h1>Calendario laboral</h1>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<form method="get" class="filters"><label>Año<input type="number" name="anio" min="1900" max="9998" value="<?=h($year)?>"></label><button>Consultar</button></form>
+<?php if ($manage): ?>
+<section class="card"><h2><?=$selected ? 'Editar fecha' : 'Agregar fecha'?></h2>
+<form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<label>Fecha<input type="date" name="fecha" value="<?=h($selected['fecha'] ?? '')?>" <?=$selected ? 'readonly' : ''?> required></label>
+<label>Nombre<input name="nombre" maxlength="150" value="<?=h($selected['nombre'] ?? '')?>" required></label>
+<label>Tipo<select name="tipo"><?php foreach ($types as $key=>$label): ?><option value="<?=h($key)?>" <?=(int)($selected['no_laborable'] ?? 0) === $key ? 'selected' : ''?>><?=h($label)?></option><?php endforeach; ?></select></label>
+<button name="action" value="save">Guardar</button>
+<?php if ($selected): ?><button name="action" value="delete" formnovalidate onclick="return confirm('¿Eliminar esta fecha del calendario?')">Eliminar</button><?php endif; ?>
+</form></section>
+<?php endif; ?>
+<section class="card table-wrap"><table><thead><tr><th>Fecha</th><th>Nombre</th><th>Tipo</th><?php if ($manage): ?><th>Acción</th><?php endif; ?></tr></thead><tbody>
+<?php foreach ($rows as $row): ?><tr><td><?=h($row['fecha'])?></td><td><?=h($row['nombre'])?></td><td><?=h($types[(int)$row['no_laborable']])?></td>
+<?php if ($manage): ?><td><a href="calendario.php?anio=<?=h($year)?>&amp;editar=<?=h($row['fecha'])?>">Editar</a></td><?php endif; ?></tr><?php endforeach; ?>
+</tbody></table><?php if (!$rows && !$error): ?><p>No hay fechas registradas para este año.</p><?php endif; ?></section>
+</main></body></html>

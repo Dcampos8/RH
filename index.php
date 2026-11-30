@@ -116,6 +116,12 @@ $attendanceColumns = [
 <span class="attendance-field-label" aria-hidden="true"><?=h($label)?></span>
 <?php if ($key === 'estado'): ?>
 <span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
+<?php elseif ($key === 'empleado'): ?>
+<?=h($row[$key])?>
+<details><summary>Ver cálculo</summary>
+<dl><?php foreach ($row['diagnostico'] as $label => $value): ?><dt><?=h($label)?></dt><dd><?=h($value)?></dd><?php endforeach; ?></dl>
+<ul><?php foreach ($row['marcas_originales'] as $mark): ?><li><?=h($mark)?></li><?php endforeach; ?></ul>
+</details>
 <?php elseif ($key === 'descuento'): ?>
 $<?=number_format((float)$row[$key], 2)?>
 <?php else: ?>

@@ -9,12 +9,21 @@ require_once __DIR__ . '/overtime_helpers.php';
 require_login();
 $canCapture = !is_admin_user() && has_permission('overtime_capture');
 $canReview = has_permission('overtime_review');
+$canApprove = has_permission('overtime_approve');
+$departmentFilter = trim((string)($_GET['departamento'] ?? ''));
+$statusFilter = (string)($_GET['estado'] ?? 'todos');
 $canSchedule = has_permission('overtime_periods');
 if (!$canCapture && !$canReview && !$canSchedule) {
     require_permission('overtime_capture');
 }
 
 $pdo = db();
+$reasonReady = false;
+try {
+    $reasonReady = (bool)$pdo->query("SELECT COL_LENGTH(N'H_EXTRAS.dbo.horas_extras', N'rh_review_reason')")->fetchColumn();
+} catch (Throwable $exception) {
+    error_log('[Horas extras] ' . $exception->getMessage());
+}
 $branding = branding_settings($pdo);
 $today = new DateTimeImmutable('today');
 $monday = overtime_week_start($today, 1);
@@ -99,18 +108,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$date, number_format($hours, 2, '.', ''), $reason, $department, $username,
                 (new DateTimeImmutable())->format('Y-m-d H:i:s'), $name, $amount, $departmentId, $employeeId, $userId]);
             $pdo->commit();
-        } elseif ($action === 'review' && $canReview) {
+        } elseif ($action === 'review' && $canApprove && $canReview && $reasonReady) {
             $status = $_POST['status'] ?? '';
             if (!in_array($status, ['approved', 'rejected'], true)) {
                 throw new InvalidArgumentException('Selecciona un resultado de revisión.');
             }
-            $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.horas_extras
-                SET rh_review_status = ?, rh_reviewed_by = ?, rh_reviewed_at = SYSUTCDATETIME()
-                WHERE id = ? AND rh_review_status IS NULL');
-            $stmt->execute([$status, $userId, (int)($_POST['id'] ?? 0)]);
-            if ($stmt->rowCount() !== 1) {
-                throw new InvalidArgumentException('El registro ya fue revisado o dejó de estar disponible.');
+            $reason = trim((string)($_POST['review_reason'] ?? ''));
+            $ids = array_unique(array_filter(array_map('intval', (array)($_POST['ids'] ?? [])), static fn(int $id): bool => $id > 0));
+            if (!$ids || count($ids) > 200 || ($status === 'rejected' && $reason === '') || preg_match_all('/./su', $reason) > 255) {
+                throw new InvalidArgumentException('Selecciona de 1 a 200 registros y escribe un motivo para rechazar.');
             }
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("UPDATE H_EXTRAS.dbo.horas_extras
+                SET rh_review_status = ?, rh_reviewed_by = ?, rh_reviewed_at = SYSUTCDATETIME(), rh_review_reason = ?
+                WHERE rh_review_status IS NULL AND id IN ($placeholders)");
+            $stmt->execute([$status, $userId, $status === 'rejected' ? $reason : null, ...$ids]);
+            if ($stmt->rowCount() !== count($ids)) {
+                throw new InvalidArgumentException('Algún registro cambió. Recarga la lista antes de volver a revisar.');
+            }
+            $pdo->commit();
         } elseif ($action === 'schedule' && $canSchedule) {
             $start = overtime_date((string)($_POST['starts_on'] ?? ''));
             $weeks = (string)($_POST['weeks_enabled'] ?? '');
@@ -133,6 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (start_weekday, weeks_enabled, updated_by, department_id, starts_on) VALUES (?, ?, ?, ?, ?)');
                 $stmt->execute([$weekday, $weeks, $userId, $targetDepartment, $date]);
             }
+            audit_event('OVERTIME_SCHEDULE_CHANGED', sprintf('Departamento #%d, inicio %s, día %d, semanas %s.', $targetDepartment, $start->format('Y-m-d'), $weekday, $weeks), $userId);
             $pdo->commit();
         } else {
             http_response_code(403);
@@ -140,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $query = ['guardado' => 1];
         if ($action === 'review') {
-            $query += ['desde' => $reviewFrom, 'hasta' => $reviewTo];
+            $query += ['desde' => $reviewFrom, 'hasta' => $reviewTo, 'departamento' => $departmentFilter, 'estado' => $statusFilter];
         }
         header('Location: horas_extras.php?' . http_build_query($query), true, 303);
         exit;
@@ -167,6 +185,11 @@ try {
     }
     if ($canSchedule) {
         $schedules = overtime_department_rules($pdo);
+        $actors = $pdo->query('SELECT id, username FROM dbo.sys_user')->fetchAll(PDO::FETCH_KEY_PAIR);
+        foreach ($schedules as &$schedule) {
+            $schedule['actor'] = $actors[$schedule['updated_by']] ?? null;
+        }
+        unset($schedule);
     }
     if ($canReview || ($canCapture && $department !== null)) {
         $from = overtime_date($reviewFrom);
@@ -174,7 +197,7 @@ try {
         if ($from > $to || $from->diff($to)->days > 366) {
             throw new InvalidArgumentException('Selecciona un rango de hasta 367 días.');
         }
-        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, rh_department_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status
+        $sql = 'SELECT id, id_empleado, rh_admp_employee_id, rh_department_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status, ' . ($reasonReady ? 'rh_review_reason' : 'NULL AS rh_review_reason') . '
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
         if (!$canReview) {
@@ -185,6 +208,16 @@ try {
                     AND LTRIM(RTRIM(usuario_registro)) COLLATE Latin1_General_100_CI_AS = ?)
             )';
             array_push($args, $departmentId, $userId, trim($department), trim($username));
+        }
+        if ($canReview && $departmentFilter !== '') {
+            $sql .= ' AND area LIKE ?';
+            $args[] = '%' . $departmentFilter . '%';
+        }
+        if ($statusFilter === 'pending') {
+            $sql .= ' AND rh_review_status IS NULL';
+        } elseif (in_array($statusFilter, ['approved', 'rejected'], true)) {
+            $sql .= ' AND rh_review_status = ?';
+            $args[] = $statusFilter;
         }
         $stmt = $pdo->prepare($sql . ' ORDER BY fecha DESC, id DESC');
         $stmt->execute($args);
@@ -272,13 +305,34 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <label>Semanas habilitadas<select name="weeks_enabled">
 <option value="1">Solo esta semana</option><option value="2">Esta semana y la pasada</option>
 </select></label>
+<p id="overtime-preview" aria-live="polite"></p>
 <button type="submit">Guardar programación</button>
 </form>
+<script>
+(() => {
+    const output = document.getElementById('overtime-preview');
+    const form = output.closest('form');
+    const refresh = () => {
+        const value = form.elements.starts_on.value;
+        if (!value) { output.textContent = ''; return; }
+        const start = new Date(value + 'T00:00:00Z');
+        const weekday = Number(form.elements.start_weekday.value) % 7;
+        const offset = (start.getUTCDay() - weekday + 7) % 7;
+        start.setUTCDate(start.getUTCDate() - offset);
+        const end = new Date(start);
+        end.setUTCDate(end.getUTCDate() + 6);
+        if (form.elements.weeks_enabled.value === '2') start.setUTCDate(start.getUTCDate() - 7);
+        output.textContent = 'Al entrar en vigor, se podrá capturar del ' + start.toISOString().slice(0, 10) + ' al ' + end.toISOString().slice(0, 10) + '.';
+    };
+    form.addEventListener('change', refresh);
+    refresh();
+})();
+</script>
 <p class="muted">Cada regla aplica al departamento indicado hasta su siguiente cambio programado. Los cambios futuros entran en vigor el día de inicio elegido. Por defecto, Mantenimiento inicia el jueves y Neumáticos y los demás departamentos el lunes.</p>
 <?php if ($schedules): ?>
-<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas habilitadas</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas habilitadas</th><th>Último cambio</th></tr></thead><tbody>
 <?php foreach ($schedules as $schedule): ?>
-<tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td></tr>
+<tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td><td><?=h($schedule['actor'] ?? ('Cuenta #' . $schedule['updated_by']))?> · <?=h(format_utc_local($schedule['updated_at']))?></td></tr>
 <?php endforeach; ?>
 </tbody></table></div>
 <?php endif; ?>
@@ -291,28 +345,36 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <form method="get" class="filters">
 <label>Desde<input type="date" name="desde" value="<?=h($reviewFrom)?>" required></label>
 <label>Hasta<input type="date" name="hasta" value="<?=h($reviewTo)?>" required></label>
+<?php if ($canReview): ?><label>Departamento<input name="departamento" value="<?=h($departmentFilter)?>"></label><?php endif; ?>
+<label>Estado<select name="estado">
+<?php foreach (['todos'=>'Todos','pending'=>'Pendiente','approved'=>'Aprobada','rejected'=>'Rechazada'] as $value=>$label): ?>
+<option value="<?=h($value)?>" <?=$statusFilter === $value ? 'selected' : ''?>><?=h($label)?></option>
+<?php endforeach; ?></select></label>
 <button type="submit">Consultar</button>
 <button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
 <?php if ($rows): ?>
+<?php if ($canApprove && $canReview && $reasonReady): ?>
+<form id="overtime-review" method="post" class="filters">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="action" value="review">
+<label>Motivo de rechazo<input name="review_reason" maxlength="255"></label>
+<button name="status" value="approved">Aprobar selección</button>
+<button name="status" value="rejected">Rechazar selección</button>
+</form>
+<?php endif; ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canReview): ?><th>Revisión</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
 <?php foreach (['fecha', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
 <td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
-<td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?></td>
-<?php if ($canReview): ?><td>
+<td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td>
+<?php if ($canApprove && $canReview && $reasonReady): ?><td>
 <?php if ($row['rh_review_status'] === null): ?>
-<form method="post">
-<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-<input type="hidden" name="action" value="review">
-<input type="hidden" name="id" value="<?=h($row['id'])?>">
-<button name="status" value="approved">Aprobar</button>
-<button name="status" value="rejected">Rechazar</button>
-</form>
+<input type="checkbox" form="overtime-review" name="ids[]" value="<?=h($row['id'])?>" aria-label="Seleccionar registro <?=h($row['id'])?>">
 <?php endif; ?>
 </td><?php endif; ?>
 </tr>

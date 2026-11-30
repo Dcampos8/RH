@@ -16,7 +16,11 @@ $page = max(1, (int)($_GET['pagina'] ?? 1));
 $pageSize = 10;
 $pageCount = 1;
 $totalPeople = 0;
-$interviewListParams = array_filter(['q' => $search, 'periodo' => $periodFilter !== '0' ? $periodFilter : ''],
+$stage = (string)($_GET['etapa'] ?? '');
+$upcoming = ($_GET['vista'] ?? '') === 'proximas';
+$today = date('Y-m-d');
+$limit = (new DateTimeImmutable('today +7 days'))->format('Y-m-d');
+$interviewListParams = array_filter(['q' => $search, 'etapa' => $stage, 'vista' => $upcoming ? 'proximas' : '', 'periodo' => $periodFilter !== '0' ? $periodFilter : ''],
     static fn(string $value): bool => $value !== '');
 $error = '';
 $rows = $periods = $notes = $history = $options = [];
@@ -177,13 +181,23 @@ if ($pdo !== null) {
             if ($canManage) {
                 $vacancyComputed = recruiting_computed_columns($pdo, 'rh_vacantes');
             }
-            $stmt = $pdo->prepare('SELECT id, nombre_puesto, departamento, estatus, fecha_creacion FROM dbo.rh_vacantes
-                WHERE nombre_puesto LIKE ? OR departamento LIKE ? ORDER BY fecha_creacion DESC, id DESC');
-            $stmt->execute(['%' . $search . '%', '%' . $search . '%']);
+            $params = ['%' . $search . '%', '%' . $search . '%'];
+            $sql = 'SELECT v.id, v.nombre_puesto, v.departamento, v.estatus, v.fecha_creacion FROM dbo.rh_vacantes v';
+            $where = ' WHERE (v.nombre_puesto LIKE ? OR v.departamento LIKE ?)';
+            if ($upcoming) {
+                $sql .= ' OUTER APPLY (SELECT TOP (1) p.rh_vencimiento FROM dbo.rh_vacante_periodos p
+                    WHERE p.id_vacante = v.id AND p.fecha_cierre IS NULL ORDER BY p.fecha_inicio DESC, p.id DESC) AS actual';
+                $where .= " AND v.estatus = N'Abierta' AND v.fecha_cierre IS NULL
+                    AND COALESCE(actual.rh_vencimiento, v.fecha_vencimiento) >= ? AND COALESCE(actual.rh_vencimiento, v.fecha_vencimiento) < ?";
+                $params = [...$params, $today, $limit];
+            }
+            $stmt = $pdo->prepare($sql . $where . ' ORDER BY v.fecha_creacion DESC, v.id DESC');
+            $stmt->execute($params);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if ($selectedId) {
                 $selected = recruiting_row($pdo, 'rh_vacantes', (string)$selectedId);
-                $stmt = $pdo->prepare('SELECT p.*, (SELECT COUNT(*) FROM dbo.rh_entrevistas e WHERE e.rh_periodo_id = p.id) AS entrevistas
+                $stmt = $pdo->prepare('SELECT p.*, (SELECT COUNT(*) FROM dbo.rh_entrevistas e WHERE e.rh_periodo_id = p.id) AS entrevistas,
+                    (SELECT COUNT(*) FROM dbo.rh_entrevistas e WHERE e.rh_periodo_id = p.id AND e.estatus = N\'Contratada\') AS cubiertas
                     FROM dbo.rh_vacante_periodos p WHERE p.id_vacante = ? ORDER BY p.fecha_inicio DESC, p.id DESC');
                 $stmt->execute([$selectedId]);
                 $periods = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -191,6 +205,13 @@ if ($pdo !== null) {
         } else {
             $where = 'WHERE (nombre LIKE ? OR puesto LIKE ?) AND (? = 0 OR rh_periodo_id = ?)';
             $params = ['%' . $search . '%', '%' . $search . '%', $periodFilter, $periodFilter];
+            if ($upcoming) {
+                $where .= " AND estatus = N'Programada' AND fecha_entrevista >= ? AND fecha_entrevista < ?";
+                $params = [...$params, $today, $limit];
+            } elseif (in_array($stage, INTERVIEW_STATUSES, true)) {
+                $where .= ' AND estatus = ?';
+                $params[] = $stage;
+            }
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM dbo.rh_entrevistas $where");
             $stmt->execute($params);
             $totalPeople = (int)$stmt->fetchColumn();
@@ -232,7 +253,7 @@ $latestPeriod = $periods[0] ?? [];
 $showRecord = $selected || ($canManage && !$selectedId && isset($_GET['nuevo']));
 $closeQuery = ['tab' => $tab] + ($tab === 'entrevistas'
     ? $interviewListParams + ['pagina' => $page]
-    : ($search !== '' ? ['q' => $search] : []));
+    : array_filter(['q' => $search, 'vista' => $upcoming ? 'proximas' : '']));
 $closeUrl = 'entrevistas.php?' . http_build_query($closeQuery);
 $recordTitle = $selected['nombre_puesto'] ?? $selected['nombre'] ?? ($tab === 'vacantes' ? 'Nueva vacante' : 'Nueva entrevista');
 
@@ -270,6 +291,8 @@ if ($selected && $tab === 'vacantes') {
 <input type="hidden" name="tab" value="<?=h($tab)?>">
 <?php if ($periodFilter !== '0'): ?><input type="hidden" name="periodo" value="<?=h($periodFilter)?>"><?php endif; ?>
 <label>Buscar<input type="search" name="q" value="<?=h($search)?>"></label>
+<?php if ($tab === 'entrevistas'): ?><label>Etapa<select name="etapa"><option value="">Todas</option><?php foreach (INTERVIEW_STATUSES as $item): ?><option value="<?=h($item)?>" <?=$stage === $item ? 'selected' : ''?>><?=h($item)?></option><?php endforeach; ?></select></label><?php endif; ?>
+<label>Vista<select name="vista"><option value="">Todos los registros</option><option value="proximas" <?=$upcoming ? 'selected' : ''?>><?=$tab === 'vacantes' ? 'Vencen en 7 días' : 'Entrevistas en 7 días'?></option></select></label>
 <button type="submit">Buscar</button>
 <?php if ($periodFilter !== '0'): ?><a href="entrevistas.php">Ver todas las entrevistas</a><?php endif; ?>
 <?php if ($canManage): ?><a class="button" href="entrevistas.php?<?=h(http_build_query(['nuevo' => 1] + $closeQuery))?>">Nueva <?=$tab === 'vacantes' ? 'vacante' : 'entrevista'?></a><?php endif; ?>
@@ -385,6 +408,10 @@ Abierta desde el <?=h($opened->format('d/m/Y'))?>
 <?php endif; ?>
 <p><a href="entrevistas.php?periodo=<?=h($period['id'])?>">Consultar entrevistas del periodo</a></p>
 <?php $snapshot = json_decode((string)$period['rh_datos_cierre'], true); ?>
+<?php if (is_array($snapshot) || $period['fecha_cierre'] === null): ?>
+<?php $positions = (int)($snapshot['numero_posiciones'] ?? $selected['numero_posiciones']); ?>
+<p><?=h($period['cubiertas'])?> cubiertas de <?=h($positions)?> posiciones · <?=h(max(0, $positions - (int)$period['cubiertas']))?> por cubrir</p>
+<?php endif; ?>
 <?php if (is_array($snapshot)): ?>
 <dl><?php foreach (VACANCY_FIELDS as $field => [$label]): ?><dt><?=h($label)?></dt><dd><?=h($snapshot[$field] ?? '—')?></dd><?php endforeach; ?></dl>
 <?php elseif ($period['fecha_cierre'] !== null): ?><p>Este periodo anterior conserva sus fechas y no tiene una copia de los datos al cierre.</p><?php endif; ?>

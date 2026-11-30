@@ -15,31 +15,44 @@ $months = [1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
     'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 $month = filter_input(INPUT_GET, 'mes', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 12]])
     ?: (int)$today->format('n');
+$department = trim((string)($_GET['departamento'] ?? ''));
+$days = (int)($_GET['proximos'] ?? 0);
+$days = in_array($days, [7,30], true) ? $days : 0;
+$lastDay = $today->modify('+' . max(0, $days - 1) . ' days');
+$eventDate = static function (int $m, int $d) use ($today, $lastDay, $days, $month): ?DateTimeImmutable {
+    foreach ([(int)$today->format('Y'), (int)$lastDay->format('Y')] as $year) {
+        if (!checkdate($m, $d, $year)) continue;
+        $date = $today->setDate($year, $m, $d);
+        if ($days ? ($date >= $today && $date <= $lastDay) : ($m === $month)) return $date;
+    }
+    return null;
+};
 $events = ['birthdays' => [], 'anniversaries' => []];
 $error = '';
 
 try {
     $stmt = active_staff(db_admp24(), true);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        if ($department !== '' && stripos((string)$row['departamento'], $department) === false) continue;
         $person = ['name' => $row['empleado'], 'department' => $row['departamento'] ?? '—'];
         $birth = (string)$row['nacimiento_rfc'];
         if (preg_match('/^[0-9]{6}$/D', $birth)) {
             $birthMonth = (int)substr($birth, 2, 2);
             $birthDay = (int)substr($birth, 4, 2);
-            if ($birthMonth === $month && checkdate($birthMonth, $birthDay, 2000 + (int)substr($birth, 0, 2))) {
-                $events['birthdays'][] = $person + ['day' => $birthDay];
+            if (checkdate($birthMonth, $birthDay, 2000 + (int)substr($birth, 0, 2)) && ($date = $eventDate($birthMonth, $birthDay))) {
+                $events['birthdays'][] = $person + ['date' => $date];
             }
         }
         $hired = staff_hire_date($row['ingreso']);
-        if ($hired !== null && (int)$hired->format('n') === $month) {
-            $years = (int)$today->format('Y') - (int)$hired->format('Y');
+        if ($hired !== null && ($date = $eventDate((int)$hired->format('n'), (int)$hired->format('j')))) {
+            $years = (int)$date->format('Y') - (int)$hired->format('Y');
             if ($years > 0) {
-                $events['anniversaries'][] = $person + ['day' => (int)$hired->format('j'), 'years' => $years];
+                $events['anniversaries'][] = $person + ['date' => $date, 'years' => $years];
             }
         }
     }
     foreach ($events as &$list) {
-        usort($list, static fn(array $a, array $b): int => ($a['day'] <=> $b['day']) ?: strnatcasecmp($a['name'], $b['name']));
+        usort($list, static fn(array $a, array $b): int => ($a['date'] <=> $b['date']) ?: strnatcasecmp($a['name'], $b['name']));
     }
     unset($list);
 } catch (Throwable $exception) {
@@ -62,11 +75,11 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
     foreach ($sections as $type => $title) {
         $header = ['Fecha', 'Empleado', 'Departamento'];
         if ($type === 'anniversaries') {
-            $header[] = 'Años en ' . $today->format('Y');
+            $header[] = 'Años cumplidos';
         }
         $tables[$title][] = $header;
         foreach ($events[$type] as $event) {
-            $row = [sprintf('%02d/%02d', $event['day'], $month), $event['name'], $event['department']];
+            $row = [$event['date']->format('d/m/Y'), $event['name'], $event['department']];
             if ($type === 'anniversaries') {
                 $row[] = $event['years'];
             }
@@ -74,7 +87,7 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
         }
     }
     try {
-        download_staff_xlsx(sprintf('aniversarios_%02d.xlsx', $month), $tables);
+        download_staff_xlsx(($days ? 'aniversarios_proximos_' . $days . '.xlsx' : sprintf('aniversarios_%02d.xlsx', $month)), $tables);
     } catch (RuntimeException $exception) {
         $exportError = $exception->getMessage();
     }
@@ -106,6 +119,8 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
 <option value="<?=h($number)?>" <?=$month === $number ? 'selected' : ''?>><?=h($name)?></option>
 <?php endforeach; ?>
 </select></label>
+<label>Periodo<select name="proximos"><?php foreach ([0=>'Mes seleccionado',7=>'Próximos 7 días',30=>'Próximos 30 días'] as $value=>$label): ?><option value="<?=h($value)?>" <?=$days === $value ? 'selected' : ''?>><?=h($label)?></option><?php endforeach; ?></select></label>
+<label>Departamento<input name="departamento" value="<?=h($department)?>"></label>
 <button type="submit">Consultar</button>
 <button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
@@ -119,10 +134,10 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
 <h2><?=h($title)?></h2>
 <?php if ($events[$type]): ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><?php if ($type === 'anniversaries'): ?><th>Años en <?=h($today->format('Y'))?></th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><?php if ($type === 'anniversaries'): ?><th>Años cumplidos</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($events[$type] as $event): ?>
-<tr><td><?=h(sprintf('%02d/%02d', $event['day'], $month))?></td><td><?=h($event['name'])?></td><td><?=h($event['department'])?></td>
+<tr><td><?=h($event['date']->format('d/m/Y'))?></td><td><?=h($event['name'])?></td><td><?=h($event['department'])?></td>
 <?php if ($type === 'anniversaries'): ?><td><?=h($event['years'])?></td><?php endif; ?></tr>
 <?php endforeach; ?>
 </tbody>

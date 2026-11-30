@@ -13,6 +13,9 @@ $cutoffInput = $_GET['corte'] ?? (new DateTimeImmutable('today'))->format('Y-m-d
 $cutoff = is_string($cutoffInput) ? DateTimeImmutable::createFromFormat('!Y-m-d', $cutoffInput) : false;
 $headings = ['Empleado', 'Departamento', 'Fecha de ingreso', 'Años', 'Meses', 'Días'];
 $rows = [];
+$missing = [];
+$department = trim((string)($_GET['departamento'] ?? ''));
+$minimum = max(0, (int)($_GET['anios'] ?? 0));
 $error = '';
 $exportError = '';
 
@@ -22,11 +25,17 @@ if (!$cutoff || $cutoff->format('Y-m-d') !== $cutoffInput) {
     try {
         $stmt = active_staff(db_admp24());
         while ($employee = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            if ($department !== '' && stripos((string)$employee['departamento'], $department) === false) continue;
             $hired = staff_hire_date($employee['ingreso']);
-            if ($hired === null || $hired > $cutoff) {
+            if ($hired === null) {
+                $missing[] = [$employee['empleado'], $employee['departamento'] ?? '—'];
+                continue;
+            }
+            if ($hired > $cutoff) {
                 continue;
             }
             $elapsed = $hired->diff($cutoff);
+            if ($elapsed->y < $minimum) continue;
             $rows[] = [$employee['empleado'], $employee['departamento'] ?? '—', $hired->format('d/m/Y'),
                 $elapsed->y, $elapsed->m, $elapsed->d];
         }
@@ -36,7 +45,7 @@ if (!$cutoff || $cutoff->format('Y-m-d') !== $cutoffInput) {
     }
     if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
         try {
-            download_staff_xlsx('antiguedad_' . $cutoffInput . '.xlsx', ['Antigüedad' => [$headings, ...$rows]]);
+            download_staff_xlsx('antiguedad_' . $cutoffInput . '.xlsx', ['Antigüedad' => [$headings, ...$rows], 'Fechas por corregir' => [['Empleado','Departamento'], ...$missing]]);
         } catch (RuntimeException $exception) {
             $exportError = $exception->getMessage();
         }
@@ -59,6 +68,8 @@ if (!$cutoff || $cutoff->format('Y-m-d') !== $cutoffInput) {
 <h1>Antigüedad del personal</h1>
 <form method="get" class="filters">
 <label>Fecha de corte<input type="date" name="corte" value="<?=h($cutoff ? $cutoff->format('Y-m-d') : '')?>" required></label>
+<label>Departamento<input name="departamento" value="<?=h($department)?>"></label>
+<label>Años mínimos<input type="number" name="anios" min="0" value="<?=h($minimum)?>"></label>
 <button type="submit">Consultar</button>
 <button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
@@ -74,6 +85,11 @@ if (!$cutoff || $cutoff->format('Y-m-d') !== $cutoffInput) {
 </section>
 <?php else: ?>
 <p>No hay empleados activos con fecha de ingreso válida al corte seleccionado.</p>
+<?php endif; ?>
+<?php if (!$error && $missing): ?>
+<section class="card"><h2>Fechas de ingreso por corregir</h2>
+<ul><?php foreach ($missing as [$name,$dept]): ?><li><?=h($name)?> · <?=h($dept)?></li><?php endforeach; ?></ul>
+</section>
 <?php endif; ?>
 </main>
 </body>

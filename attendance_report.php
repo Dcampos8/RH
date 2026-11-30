@@ -161,6 +161,16 @@ SQL;
             ? array_filter($punches, static fn(array $punch): bool => $punch['fecha'] >= $from)
             : $punches;
         $allRows[] = [
+            'diagnostico' => [
+                'Entrada vinculada' => $exitOnly ? '—' : $firstAt->format('Y-m-d H:i:s'),
+                'Salida vinculada' => $exitAt?->format('Y-m-d H:i:s') ?? '—',
+                'Inicio programado' => $first['hora_inicio'] ?? '—',
+                'Fin programado' => $first['hora_fin'] ?? '—',
+                'Tolerancia (min)' => $graceMinutes,
+                'Minutos cobrables' => $lateMinutes ?? '—',
+                'Descuento' => '$' . number_format(($lateMinutes ?? 0) * 3, 2),
+            ],
+            'marcas_originales' => array_column($punches, 'punch_time'),
             'fecha' => $reportDate,
             'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
             'pin' => (string)$first['emp_pin'],

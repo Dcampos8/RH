@@ -33,6 +33,10 @@ Ejecuta `sql/interviews.sql` y asigna consulta o gestión desde **Configuración
 
 Al cerrar una vacante se guarda una copia de sus datos en el periodo correspondiente. Al reabrirla se solicita la fecha de reapertura y se pueden indicar una nueva fecha de requisición si es editable. El plazo en días se cuenta desde el día siguiente a la apertura o reapertura, incluyendo sábados y excluyendo domingos. El vencimiento y plazo nuevos se guardan por periodo. Vuelve a ejecutar `sql/interviews.sql` para agregar sus columnas. El periodo anterior conserva sus fechas reales de apertura y cierre. Las entrevistas antiguas quedan disponibles y se pueden vincular manualmente a un periodo. Los periodos antiguos sin copia conservan sus fechas.
 
+## Inicio y calendario laboral
+
+Ejecuta `sql/portal_improvements.sql` después de las migraciones de Horas extras y permisos. Habilita el calendario desde **Configuración → Permisos**. El calendario registra fechas internas según su tipo. La aprobación por lote está desactivada por defecto y solo se habilita con el permiso **Aprobar o rechazar horas extras** en una cuenta asignable. Las vacantes por vencer en Inicio requieren la versión de `sql/interviews.sql` que agrega el vencimiento por periodo.
+
 ## Horas extras
 
 Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con hojas por semana y departamento y hasta 12 empleados por hoja. El servidor PHP requiere las extensiones `zip` y `dom` y permiso de escritura en su directorio temporal.

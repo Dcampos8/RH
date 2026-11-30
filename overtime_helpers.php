@@ -62,7 +62,7 @@ function overtime_department_rules(PDO $pdo, ?int $departmentId = null, bool $lo
 {
     $hint = $lock ? ' WITH (UPDLOCK, HOLDLOCK)' : '';
     $where = $departmentId === null ? '' : ' WHERE department_id = ?';
-    $stmt = $pdo->prepare('SELECT department_id, CONVERT(char(10), starts_on, 23) AS starts_on, start_weekday, weeks_enabled
+    $stmt = $pdo->prepare('SELECT department_id, CONVERT(char(10), starts_on, 23) AS starts_on, start_weekday, weeks_enabled, updated_by, updated_at
         FROM H_EXTRAS.dbo.rh_overtime_department_windows' . $hint . $where . ' ORDER BY starts_on DESC, department_id');
     $stmt->execute($departmentId === null ? [] : [$departmentId]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
