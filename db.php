@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/table_links.php';
 
 function db(): PDO
 {
@@ -10,7 +11,7 @@ function db(): PDO
     }
     $configPath = __DIR__ . '/config.php';
     $config = require is_file($configPath) ? $configPath : __DIR__ . '/config.example.php';
-    $pdo = new PDO($config['dsn'], $config['user'], $config['password'], [
+    $pdo = new PortalTablePDO($config['dsn'], $config['user'], $config['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::SQLSRV_ATTR_ENCODING => PDO::SQLSRV_ENCODING_UTF8,
     ]);
@@ -31,9 +32,10 @@ function db_admp24(): PDO
         $dsn = preg_replace_callback('/(^|;)Database\s*=\s*[^;]*/i', static fn(array $match): string => $match[1] . 'Database=ADMP24', (string)$config['dsn'], 1, $replacements);
         if ($replacements === 0) $dsn = rtrim((string)$config['dsn'], ';') . ';Database=ADMP24';
     }
-    $pdoAdmp24 = new PDO($dsn, $config['user'], $config['password'], [
+    $pdoAdmp24 = new PortalTablePDO($dsn, $config['user'], $config['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::SQLSRV_ATTR_ENCODING => PDO::SQLSRV_ENCODING_UTF8,
     ]);
+    $pdoAdmp24->portalConnection = 'admp';
     return $pdoAdmp24;
 }

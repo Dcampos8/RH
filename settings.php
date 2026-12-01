@@ -5,6 +5,10 @@ require_once __DIR__ . '/module_tabs.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/attendance_helpers.php';
 $tab = $_GET['tab'] ?? 'marca';
+if ($tab === 'tablas') {
+    require __DIR__ . '/settings_tables.php';
+    return;
+}
 if ($tab === 'permisos') {
     require __DIR__ . '/permisos.php';
     return;

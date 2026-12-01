@@ -13,6 +13,10 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 - Las acciones se guardan en `dbo.sys_logs_auditoria`, tabla existente en el esquema recibido.
 - `sql/sync_config.sql` crea solamente `dbo.rh_sync_config`, donde se guardan la IP, puerto, clave de comunicación, intervalo y estado de sincronización automática. No toca las tablas de RH.
 
+## Configuración de tablas
+
+Ejecuta `sql/table_links.sql` en la base principal y abre **Configuración → Tablas** como admin. La pantalla verifica las tablas registradas por módulo. Puedes enlazar tablas alternativas del esquema `dbo` para los catálogos de personal, documentos y registros de horas extras. La tabla original debe estar disponible para comparar columnas y tipos al guardar. Para restaurar el enlace original, guarda su nombre. Los enlaces aplican a las consultas PHP que utilizan esas tablas. Las tablas de autenticación, sincronización e históricos se muestran para diagnóstico.
+
 ## Notificaciones legales
 
 El módulo **Notificaciones legales** es una pestaña independiente y usa la misma instancia y credenciales SQL configuradas para CHECADOR; solo cambia la base destino a `ADMP24`. Si hace falta, define `ADMP24_DSN` o `dsn_admp24` conservando el mismo servidor, usuario y contraseña. Permite capturar, editar y eliminar registros, buscar en la lista y consultar el historial general o por expediente. Cada alta, edición y eliminación genera una versión con los datos antes/después, usuario, fecha UTC y motivo opcional. El historial conserva incluso los registros eliminados y bloquea `UPDATE`/`DELETE`.
