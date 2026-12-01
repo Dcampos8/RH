@@ -89,7 +89,7 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('vacations'); ?>
 <h1>Control de vacaciones</h1>
-<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones.php" aria-current="page">Programación y Excel</a><a href="vacaciones_saldos.php">Saldos y movimientos</a></nav>
+<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones_personal.php">Personal activo</a><a href="vacaciones.php" aria-current="page">Programación y Excel</a><a href="vacaciones_saldos.php">Saldos y movimientos</a></nav>
 <form method="get" class="filters">
 <label>Desde<input name="desde" type="date" value="<?=h($start?->format('Y-m-d') ?? '')?>" required></label>
 <label>Hasta<input name="hasta" type="date" value="<?=h($end?->format('Y-m-d') ?? '')?>" required></label>

@@ -138,7 +138,7 @@ function default_user_route(): string
         'overtime_review' => 'horas_extras.php',
         'calendar_view' => 'calendario.php',
         'credentials_view' => 'licencias_aptos.php',
-        'vacations_view' => 'vacaciones.php',
+        'vacations_view' => 'vacaciones_personal.php',
         'overtime_periods' => 'horas_extras.php',
     ] as $permission => $route) {
         if (has_permission($permission)) return $route;

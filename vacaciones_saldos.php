@@ -51,7 +51,7 @@ try {
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <?php render_module_tabs('vacations'); ?>
 <h1>Saldos de vacaciones</h1>
-<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones.php">Programación y Excel</a><a href="vacaciones_saldos.php" aria-current="page">Saldos y movimientos</a></nav>
+<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones_personal.php">Personal activo</a><a href="vacaciones.php">Programación y Excel</a><a href="vacaciones_saldos.php" aria-current="page">Saldos y movimientos</a></nav>
 <?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php elseif (isset($_GET['guardado'])): ?><p class="ok">Cambios guardados.</p><?php endif; ?>
 <form method="get" class="filters"><label>Año del saldo<input type="number" name="periodo" min="1900" max="9998" value="<?=h($period)?>" required></label><button>Consultar</button></form>
 <?php if ($manage): ?>

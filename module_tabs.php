@@ -17,7 +17,7 @@ function render_module_tabs(string $activeModule): void
     }
     $modules = [
         ['inicio', 'Inicio', 'inicio.php', true],
-        ['vacations', 'Vacaciones', 'vacaciones.php', has_permission('vacations_view')],
+        ['vacations', 'Vacaciones', 'vacaciones_personal.php', has_permission('vacations_view')],
         ['credentials', 'Licencias y aptos médicos', 'licencias_aptos.php', has_permission('credentials_view')],
         ['calendar', 'Calendario laboral', 'calendario.php', has_permission('calendar_view')],
         ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
