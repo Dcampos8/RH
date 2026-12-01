@@ -28,3 +28,11 @@
     .permission-layout { grid-template-columns:minmax(0,1fr); }
     .permission-account ul { max-height:200px; }
 }
+
+.permission-department { align-self:start; }
+.permission-exceptions { grid-column:1 / -1; padding:14px; background:#f4f8fd; border:1px solid var(--line); border-radius:10px; min-width:0; }
+.permission-exceptions h3 { margin:0 0 10px; }
+.permission-exception-tools { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:10px; }
+.permission-exception-tools label:first-child { display:grid; gap:5px; flex:1 1 220px; min-width:0; }
+.permission-exception-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:6px; max-height:270px; overflow:auto; }
+.permission-exceptions [hidden] { display:none; }

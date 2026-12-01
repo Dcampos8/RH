@@ -11,7 +11,7 @@ $canCapture = !is_admin_user() && has_permission('overtime_capture');
 $canReview = has_permission('overtime_review');
 $canApprove = has_permission('overtime_approve');
 $departmentFilter = trim((string)($_GET['departamento'] ?? ''));
-$statusFilter = (string)($_GET['estado'] ?? 'todos');
+$statusFilter = $canReview ? (string)($_GET['estado'] ?? 'todos') : 'todos';
 $canSchedule = has_permission('overtime_periods');
 if (!$canCapture && !$canReview && !$canSchedule) {
     require_permission('overtime_capture');
@@ -370,10 +370,12 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <label>Desde<input type="date" name="desde" value="<?=h($reviewFrom)?>" required></label>
 <label>Hasta<input type="date" name="hasta" value="<?=h($reviewTo)?>" required></label>
 <?php if ($canReview): ?><label>Departamento<input name="departamento" value="<?=h($departmentFilter)?>"></label><?php endif; ?>
+<?php if ($canReview): ?>
 <label>Estado<select name="estado">
 <?php foreach (['todos'=>'Todos','pending'=>'Pendiente','approved'=>'Aprobada','rejected'=>'Rechazada'] as $value=>$label): ?>
 <option value="<?=h($value)?>" <?=$statusFilter === $value ? 'selected' : ''?>><?=h($label)?></option>
 <?php endforeach; ?></select></label>
+<?php endif; ?>
 <button type="submit">Consultar</button>
 <button type="submit" name="exportar" value="excel">Descargar Excel</button>
 </form>
@@ -388,14 +390,14 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </form>
 <?php endif; ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canDelete): ?><th>Acciones</th><?php endif; ?><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><?php if ($canReview): ?><th>Estado</th><?php endif; ?><?php if ($canDelete): ?><th>Acciones</th><?php endif; ?><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
 <?php foreach (['fecha', 'report_employee_id', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
 <td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
-<td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td>
+<?php if ($canReview): ?><td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td><?php endif; ?>
 <?php if ($canDelete): ?><td>
 <form method="post" onsubmit="return confirm('¿Eliminar esta captura de horas extras?')">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">

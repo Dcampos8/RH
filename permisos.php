@@ -298,19 +298,26 @@ $dependencies = [
 <?php elseif ($exceptionOptions === null): ?>
 <p class="hint">No se pudo cargar el catálogo de empleados. Se conservarán las excepciones guardadas.</p>
 <?php else: ?>
-<div class="permission-department">
+<section class="permission-exceptions" aria-labelledby="exceptions-title">
+<h3 id="exceptions-title">Empleados de otros departamentos</h3>
 <input type="hidden" name="exceptions_present" value="1">
-<label>Empleados de excepción
-<select name="overtime_exceptions[]" multiple size="8" aria-describedby="overtime-exception-help">
+<div class="permission-exception-tools">
+<label>Buscar empleado<input id="exception-search" type="search" placeholder="Nombre, departamento o ID"></label>
+<label class="permission-option" id="exception-selected-toggle" hidden><input id="exception-selected-only" type="checkbox"> Solo seleccionados</label>
+<span id="exception-count" aria-live="polite"></span>
+</div>
+<div class="permission-exception-list">
 <?php foreach ($exceptionOptions as $id => $option): ?>
-<option value="<?=h($id)?>" <?=in_array((int)$id, $exceptionIds, true) ? 'selected' : ''?>><?=h($option['nombre'])?> · <?=h($departments[$option['id_departamento']] ?? 'Sin departamento')?> · <?=h($id)?></option>
+<label class="permission-option" data-exception><input type="checkbox" name="overtime_exceptions[]" value="<?=h($id)?>" <?=in_array((int)$id, $exceptionIds, true) ? 'checked' : ''?>>
+<span><?=h($option['nombre'])?><small><?=h($departments[$option['id_departamento']] ?? 'Sin departamento')?> · ID <?=h($id)?></small></span></label>
 <?php endforeach; ?>
 <?php foreach (array_diff($exceptionIds, array_keys($exceptionOptions)) as $id): ?>
-<option value="<?=h($id)?>" selected>ID <?=h($id)?> · Inactivo o fuera del catálogo</option>
+<label class="permission-option" data-exception><input type="checkbox" name="overtime_exceptions[]" value="<?=h($id)?>" checked><span>ID <?=h($id)?><small>Inactivo o fuera del catálogo</small></span></label>
 <?php endforeach; ?>
-</select></label>
-<small class="hint" id="overtime-exception-help">Usa Ctrl para seleccionar o quitar empleados. La captura sigue el periodo del departamento asignado a la cuenta.</small>
 </div>
+<p class="hint" id="exception-empty" hidden>No hay empleados que coincidan.</p>
+<p class="hint">Marca a quienes quieras habilitar y pulsa Guardar permisos.</p>
+</section>
 <?php endif; ?>
 <?php endif; ?>
 </div>
@@ -331,12 +338,36 @@ accountSearch.addEventListener('input', () => {
     accounts.forEach(item => { item.hidden = !item.textContent.trim().toLocaleLowerCase('es').includes(term); });
     document.getElementById('permission-account-empty').hidden = accounts.some(item => !item.hidden);
 });
+const exceptionSearch = document.getElementById('exception-search');
+if (exceptionSearch) {
+    const items = [...document.querySelectorAll('[data-exception]')];
+    const onlySelected = document.getElementById('exception-selected-only');
+    document.getElementById('exception-selected-toggle').hidden = false;
+    const normalize = value => value.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const updateExceptions = () => {
+        const terms = normalize(exceptionSearch.value.trim()).split(/\s+/);
+        let selected = 0;
+        let visible = 0;
+        for (const item of items) {
+            const checked = item.querySelector('input').checked;
+            selected += Number(checked);
+            item.hidden = (onlySelected.checked && !checked) || !terms.every(term => normalize(item.textContent).includes(term));
+            visible += Number(!item.hidden);
+        }
+        document.getElementById('exception-count').textContent = selected + ' seleccionados';
+        document.getElementById('exception-empty').hidden = visible > 0;
+    };
+    exceptionSearch.addEventListener('input', updateExceptions);
+    onlySelected.addEventListener('change', updateExceptions);
+    document.querySelector('.permission-exception-list').addEventListener('change', updateExceptions);
+    updateExceptions();
+}
 const editor = document.getElementById('permission-editor');
 if (editor) {
     const preset = document.getElementById('permission-preset');
     const apply = document.getElementById('permission-apply');
     const status = document.getElementById('permission-status');
-    const controls = new Map([...editor.querySelectorAll('input[type="checkbox"]')]
+    const controls = new Map([...editor.querySelectorAll('input[name^="permissions["]')]
         .map(field => [field.name.slice(12, -1), field]));
     const dependencies = <?=json_encode($dependencies, JSON_THROW_ON_ERROR)?>;
     const checador = ['report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'];
@@ -353,7 +384,7 @@ if (editor) {
             }
         }
         for (const section of editor.querySelectorAll('.permission-module')) {
-            const fields = [...section.querySelectorAll('input[type="checkbox"]')];
+            const fields = [...section.querySelectorAll('input[name^="permissions["]')];
             if (fields.length) section.querySelector('[data-permission-count]').textContent =
                 fields.filter(field => field.checked && !field.disabled).length + ' / ' + fields.length;
         }
