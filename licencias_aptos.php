@@ -13,10 +13,13 @@ $today = $today->format('Y-m-d');
 $search = trim((string)($_GET['q'] ?? ''));
 $type = (string)($_GET['tipo'] ?? '');
 $status = (string)($_GET['estado'] ?? '');
+if (($_GET['por_vencer'] ?? '') === '1' && in_array($type, ['licencia', 'apto'], true)) {
+    $status = 'proximo';
+}
 $employeeTypes = ['3' => 'Operador', '2' => 'Taller', '1' => 'Oficina'];
 $employeeType = (string)($_GET['empleado_tipo'] ?? '3');
 if (!in_array($employeeType, ['', '3', '2', '1'], true)) $employeeType = '3';
-$expiringLicenses = 0;
+$expiring = ['licencia' => 0, 'apto' => 0];
 $types = ['licencia' => 'Licencia', 'apto' => 'Apto médico'];
 $statuses = ['vencido' => 'Vencido', 'proximo' => 'Por vencer en 90 días', 'vigente' => 'Vigente', 'sin_fecha' => 'Sin vigencia registrada'];
 $rows = [];
@@ -61,8 +64,8 @@ SQL);
             $expiration <= $soon => 'proximo',
             default => 'vigente',
         };
-        if ($row['tipo'] === 'licencia' && $state === 'proximo') {
-            ++$expiringLicenses;
+        if ($state === 'proximo') {
+            ++$expiring[$row['tipo']];
         }
         if (($type !== '' && $type !== $row['tipo']) || ($status !== '' && $status !== $state)) continue;
         $rows[] = $row + ['estado' => $state];
@@ -79,7 +82,7 @@ SQL);
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('credentials'); ?>
 <h1>Licencias y aptos médicos</h1>
-<form method="get" class="filters">
+<form method="get" class="filters" id="credential-filters">
 <label>Empleado o departamento<input type="search" name="q" value="<?=h($search)?>" placeholder="Nombre, departamento o ID"></label>
 <label>Tipo de empleado<select name="empleado_tipo">
 <option value="" <?=$employeeType === '' ? 'selected' : ''?>>Todos</option>
@@ -95,8 +98,23 @@ SQL);
 </form>
 <?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p>
 <?php else: ?>
-<p role="status"><strong><?=h($expiringLicenses)?></strong> licencias por vencer en los próximos 90 días para el tipo de empleado y la búsqueda seleccionados.
-<a href="licencias_aptos.php?<?=h(http_build_query(['empleado_tipo' => $employeeType, 'q' => $search, 'tipo' => 'licencia', 'estado' => 'proximo']))?>">Ver licencias por vencer</a></p>
+<div role="status">
+<?php foreach (['licencia' => 'Licencias', 'apto' => 'Aptos médicos'] as $key => $label): ?>
+<span data-expiration-type="<?=h($key)?>" <?=$type !== $key ? 'hidden' : ''?>>
+<button type="submit" form="credential-filters" name="por_vencer" value="1"><?=h($label)?> por vencer en 90 días (<?=h($expiring[$key])?>)</button>
+</span>
+<?php endforeach; ?>
+</div>
+<script>
+const credentialType = document.querySelector('#credential-filters select[name="tipo"]');
+const updateExpirationButtons = () => {
+    document.querySelectorAll('[data-expiration-type]').forEach(action => {
+        action.hidden = action.dataset.expirationType !== credentialType.value;
+    });
+};
+credentialType.addEventListener('change', updateExpirationButtons);
+updateExpirationButtons();
+</script>
 <?php if (!$rows): ?><p>No hay empleados activos con documentos que coincidan con la consulta.</p>
 <?php else: ?>
 <section class="card table-wrap">
