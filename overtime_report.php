@@ -64,6 +64,7 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
         $employee = ($row['rh_admp_employee_id'] ?? $row['id_empleado'] ?? '') . '|' . $row['nombre_empleado'];
         $people = &$groups[$week][$area];
         $people[$employee]['name'] = (string)$row['nombre_empleado'];
+        $people[$employee]['id'] = $row['id_empleado'] ?? $row['rh_admp_employee_id'] ?? null;
         $people[$employee]['days'][$day][] = $row;
         unset($people);
     }
@@ -129,7 +130,8 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
                     $pageTotal = 0.0;
                     foreach ($page as $position => $person) {
                         $line = 6 + 3 * $position;
-                        overtime_report_cell($cells['A' . $line], $person['name']);
+                        $name = $person['id'] === null ? $person['name'] : '[' . $person['id'] . '] ' . $person['name'];
+                        overtime_report_cell($cells['A' . $line], $name);
                         $total = 0.0;
                         foreach ($person['days'] as $day => $entries) {
                             $column = chr(67 + $day);

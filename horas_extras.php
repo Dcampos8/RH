@@ -364,12 +364,12 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </form>
 <?php endif; ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
-<?php foreach (['fecha', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
-<td><?=h($row[$key] ?? '—')?></td>
+<?php foreach (['fecha', 'id_empleado', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
+<td><?=h(($key === 'id_empleado' ? ($row['id_empleado'] ?? $row['rh_admp_employee_id']) : $row[$key]) ?? '—')?></td>
 <?php endforeach; ?>
 <td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td>
 <?php if ($canApprove && $canReview && $reasonReady): ?><td>
