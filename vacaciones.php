@@ -27,7 +27,7 @@ try {
     $sql = <<<'SQL'
 SELECT p.id_empleado, COALESCE(NULLIF(LTRIM(RTRIM(e.nombre)), ''), CONVERT(varchar(20), p.id_empleado)) AS empleado,
     d.departamento, CONVERT(char(10), p.inicio_autorizado, 23) AS inicio,
-    CONVERT(char(10), p.fin_autorizado, 23) AS fin, p.dias_autorizados, p.estatus
+    CONVERT(char(10), p.fin_autorizado, 23) AS fin, CASE WHEN p.tipo_vacaciones = 'MIXTO' THEN p.dias_gozar ELSE p.dias_autorizados END AS dias_autorizados, p.estatus
 FROM dbo.vacaciones_periodos p
 LEFT JOIN dbo.cat_empleados e ON e.id_empleado = p.id_empleado
 LEFT JOIN dbo.cat_departamentos d ON d.id_departamento = e.id_departamento
@@ -89,7 +89,7 @@ if ($error === '' && ($_GET['exportar'] ?? '') === 'excel') {
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('vacations'); ?>
 <h1>Control de vacaciones</h1>
-<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones_personal.php">Personal activo</a><a href="vacaciones.php" aria-current="page">Programación y Excel</a><a href="vacaciones_saldos.php">Saldos y movimientos</a></nav>
+<nav class="module-tabs" aria-label="Vacaciones"><a href="vacaciones_personal.php">Personal activo</a><a href="vacaciones.php" aria-current="page">Programación y Excel</a></nav>
 <form method="get" class="filters">
 <label>Desde<input name="desde" type="date" value="<?=h($start?->format('Y-m-d') ?? '')?>" required></label>
 <label>Hasta<input name="hasta" type="date" value="<?=h($end?->format('Y-m-d') ?? '')?>" required></label>

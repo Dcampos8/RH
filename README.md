@@ -101,6 +101,8 @@ El puente usa [`pyzk`](https://github.com/fananimi/pyzk), librería comunitaria 
 
 ## Vacaciones
 
-Vuelve a ejecutar `sql/vacations_permissions.sql` en CHECADOR. Asigna consulta o gestión en **Configuración → Permisos**. El reporte abre en la semana actual y admite un rango **Desde / Hasta**. Incluye vacaciones autorizadas de ADMP24 y vacaciones programadas o gozadas en el portal.
+Ejecuta `sql/vacations_permissions.sql` en CHECADOR y `sql/vacations_admp24.sql` en ADMP24. Otorga gestión desde **Configuración → Permisos**. La cuenta SQL de ADMP24 requiere lectura de catálogos y lectura/escritura en `vacaciones_saldos`, `vacaciones_periodos` y `vacaciones_pagos`.
 
-En **Saldos y movimientos**, descarga la plantilla CSV y carga una fila por ID de empleado y año de saldo. Registra días gozados y pagados por separado. Los pendientes del archivo representan el saldo de apertura al corte. Captura los movimientos posteriores al corte en el portal. Los movimientos existentes de ADMP24 aparecen en el reporte, pero no se descuentan automáticamente del saldo inicial. Usa **Marcar como gozada** para completar una programación existente. Cancelar una programación libera los días reservados.
+Abre **Vacaciones → Personal activo** y elige un colaborador. Captura el saldo inicial, crea solicitudes y autorízalas desde su ficha. El portal usa P (pendiente), A (autorizada) y C (cancelada) en solicitudes nuevas. El tipo se asigna según los días de goce y pago: GOCE, PAGO o MIXTO. La autorización reserva los días del saldo y registra un pago solo si se confirma su importe y fecha. Marcar el goce no vuelve a descontar días. El reporte de programación admite un rango Desde/Hasta y muestra los días de goce de las solicitudes mixtas.
+
+Los saldos y movimientos anteriores del portal en CHECADOR no se migran automáticamente. Se conservan para consulta en `vacaciones_saldos.php`.
