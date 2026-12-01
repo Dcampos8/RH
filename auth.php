@@ -48,6 +48,7 @@ function permission_catalog(): array
         'sync_run' => 'Ejecutar sincronización con el reloj',
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
         'overtime_review' => 'Consultar horas extras de todos los departamentos',
+        'credentials_view' => 'Consultar licencias y aptos médicos',
         'calendar_view' => 'Consultar calendario laboral',
         'calendar_manage' => 'Administrar calendario laboral',
         'overtime_approve' => 'Aprobar o rechazar horas extras',
@@ -133,6 +134,7 @@ function default_user_route(): string
         'overtime_capture' => 'horas_extras.php',
         'overtime_review' => 'horas_extras.php',
         'calendar_view' => 'calendario.php',
+        'credentials_view' => 'licencias_aptos.php',
         'overtime_periods' => 'horas_extras.php',
     ] as $permission => $route) {
         if (has_permission($permission)) return $route;

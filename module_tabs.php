@@ -17,6 +17,7 @@ function render_module_tabs(string $activeModule): void
     }
     $modules = [
         ['inicio', 'Inicio', 'inicio.php', true],
+        ['credentials', 'Licencias y aptos médicos', 'licencias_aptos.php', has_permission('credentials_view')],
         ['calendar', 'Calendario laboral', 'calendario.php', has_permission('calendar_view')],
         ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
         ['overtime', 'Horas extras', 'horas_extras.php', has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')],
@@ -51,6 +52,7 @@ function portal_icon(string $name): string
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',
         'checador' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'overtime' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>',
+        'credentials' => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 15a3 3 0 0 1 6 0m3-5h4m-4 4h4"/>',
         'calendar' => '<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M7 3v6m10-6v6M3 11h18"/>',
         'anniversaries' => '<rect x="3" y="6" width="18" height="15" rx="2"/><path d="M7 3v6m10-6v6M3 11h18m-13 5h2m4 0h2"/>',
         'interviews' => '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V3h6v2M8 11h8m-8 5h5"/>',
