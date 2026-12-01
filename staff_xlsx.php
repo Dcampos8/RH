@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Sends one workbook with a worksheet for each named table. */
-function download_staff_xlsx(string $filename, array $tables, bool $lateFormat = false): never
+function download_staff_xlsx(string $filename, array $tables, bool $attendanceFormat = false): never
 {
     if (!class_exists(ZipArchive::class) || !class_exists(DOMDocument::class)) {
         throw new RuntimeException('La descarga requiere las extensiones zip y dom en PHP.');
@@ -27,18 +27,19 @@ function download_staff_xlsx(string $filename, array $tables, bool $lateFormat =
             . '<Default Extension="xml" ContentType="application/xml"/>'
             . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
         $relationships = '';
-        if ($lateFormat) {
+        if ($attendanceFormat) {
             $relationships .= '<Relationship Id="rIdStyles" Type="' . $rel . '/styles" Target="styles.xml"/>';
             $types .= '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
             $zip->addFromString('xl/styles.xml', '<styleSheet xmlns="' . $ns . '">
-<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
-<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF000000"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD0D0D0"/><bgColor indexed="64"/></patternFill></fill></fills>
+<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
+<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF192638"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
-<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/></cellXfs>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1"/></cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
         }
         $index = 0;
@@ -59,23 +60,16 @@ function download_staff_xlsx(string $filename, array $tables, bool $lateFormat =
                 $col = $cols->appendChild($xml->createElementNS($ns, 'col'));
                 $col->setAttribute('min', (string)($column + 1));
                 $col->setAttribute('max', (string)($column + 1));
-                $col->setAttribute('width', $lateFormat ? (string)[14, 13, 11, 44, 17, 14, 11, 14][$column] : (in_array($label, ['Empleado', 'Departamento'], true) ? '38' : '19'));
+                $col->setAttribute('width', $attendanceFormat ? (string)[31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58][$column] : (in_array($label, ['Empleado', 'Departamento'], true) ? '38' : '19'));
                 $col->setAttribute('customWidth', '1');
             }
             $data = $worksheet->appendChild($xml->createElementNS($ns, 'sheetData'));
-            if ($lateFormat) {
-                array_unshift($rows, [strtoupper($title), '', '', '', '', '', '', '']);
-            }
             foreach ($rows as $rowIndex => $row) {
                 $line = $data->appendChild($xml->createElementNS($ns, 'row'));
-                if ($lateFormat && $rowIndex === 1) {
-                    $line->setAttribute('ht', '30');
-                    $line->setAttribute('customHeight', '1');
-                }
-                foreach ($row as $value) {
+                foreach ($row as $column => $value) {
                     $cell = $line->appendChild($xml->createElementNS($ns, 'c'));
-                    if ($lateFormat) {
-                        $cell->setAttribute('s', (string)min($rowIndex + 1, 3));
+                    if ($attendanceFormat) {
+                        $cell->setAttribute('s', $rowIndex === 0 ? '1' : ($column === 12 ? '3' : '2'));
                     }
                     if (is_int($value)) {
                         $cell->appendChild($xml->createElementNS($ns, 'v'))->textContent = (string)$value;
@@ -84,12 +78,6 @@ function download_staff_xlsx(string $filename, array $tables, bool $lateFormat =
                         $text = $cell->appendChild($xml->createElementNS($ns, 'is'))->appendChild($xml->createElementNS($ns, 't'));
                         $text->textContent = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', (string)$value) ?? '';
                     }
-                }
-            }
-            if ($lateFormat) {
-                $merges = $worksheet->appendChild($xml->createElementNS($ns, 'mergeCells'));
-                foreach (['A1:H1', 'A2:B2'] as $range) {
-                    $merges->appendChild($xml->createElementNS($ns, 'mergeCell'))->setAttribute('ref', $range);
                 }
             }
             $zip->addFromString('xl/' . $path, $xml->saveXML());

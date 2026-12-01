@@ -45,14 +45,24 @@ try {
         $report = build_attendance_report(db(), $from, $to, $filters);
         if (in_array($mode, ['excel', 'retardos'], true)) {
             require_once __DIR__ . '/staff_xlsx.php';
-            $rows = [['FECHA Y HORA', '', 'PIN', 'Empleado', 'Jornada', 'Estatus', 'Minutos', "Descuento\n(\$3/min)"]];
+            $rows = [['Fecha', 'PIN', 'Empleado', 'Turno', 'Entrada', 'Sale Comer', 'Regresa Comer',
+                'Min Comida', 'Salida', 'Estatus Salida', 'Estatus Entrada', 'Minutos Retardo', 'Monto Descuento',
+                '# Checadas', 'Todas las Checadas']];
             foreach ($report['rows'] as $row) {
-                $entry = $row['entrada'] !== '—' && $row['entrada_fecha'] !== null
-                    ? new DateTimeImmutable($row['entrada_fecha'])
-                    : null;
-                $date = $entry ?? new DateTimeImmutable($row['fecha']);
-                $rows[] = [$date->format('d/m/Y'), $entry?->format('H:i:s') ?? '', $row['pin'], $row['empleado'],
-                    $row['jornada'] ?? $row['horario'], $row['estado'], $row['minutos'] ?? '', $row['descuento']];
+                $date = (new DateTimeImmutable($row['fecha']))->format('d/m/Y');
+                if (!empty($row['entrada_nocturna'])) {
+                    $date .= ' (ENTRADA NOCTURNA)';
+                }
+                $marks = array_map(static fn(string $mark): string =>
+                    (new DateTimeImmutable($mark))->format('H:i:s'), $row['marcas_originales']);
+                $meal = $row['comida'];
+                if (preg_match('/^(\d+):(\d{2})$/D', $meal, $duration)) {
+                    $meal = (int)$duration[1] * 60 + (int)$duration[2];
+                }
+                $rows[] = [$date, $row['pin'], $row['empleado'], $row['jornada'] ?? $row['horario'],
+                    $row['entrada'], $row['salida_comida'], $row['regreso_comida'], $meal, $row['salida'],
+                    mb_strtoupper($row['estado_salida'] ?? '—', 'UTF-8'), mb_strtoupper($row['estado'], 'UTF-8'),
+                    $row['minutos'] ?? '', $row['descuento'], $row['total_marcas_turno'] ?? 0, implode(' | ', $marks)];
             }
             $lateOnly = $filters['estado'] === 'retardo';
             $title = $lateOnly ? 'Retardos' : 'Checador';

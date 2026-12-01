@@ -114,6 +114,7 @@ SQL;
             $record['solo_salida'] = true;
             $record['shift_name'] = $record['turno_anterior'] ?? $record['shift_name'];
             $record['hora_inicio'] = $previousStart;
+            $record['hora_fin'] = $previousEnd;
             $groups[$key . '|salida'][] = $record;
             continue;
         }
@@ -160,6 +161,17 @@ SQL;
         $overtimeExit = $toTime($punches, $summary['overtime_exit_index'] ?? null);
         $lateMinutes = $exitOnly ? null : calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null, $graceMinutes);
         $status = $exitOnly ? 'Sin entrada' : ($lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo'));
+        $scheduledStart = $first['hora_inicio'] ?? null;
+        $scheduledEnd = $first['hora_fin'] ?? null;
+        $overnight = $scheduledStart && $scheduledEnd && $scheduledEnd < $scheduledStart;
+        $departureStatus = '—';
+        if ($exitAt !== null) {
+            $expectedEnd = $scheduledEnd ? new DateTimeImmutable($first['fecha'] . ' ' . $scheduledEnd) : null;
+            if ($expectedEnd !== null && $overnight && !$exitOnly) {
+                $expectedEnd = $expectedEnd->modify('+1 day');
+            }
+            $departureStatus = $expectedEnd === null ? 'Sin horario' : ($exitAt < $expectedEnd ? 'Salida anticipada' : 'A tiempo');
+        }
         $overtimeMinutes = (int)($summary['overtime_minutes'] ?? 0);
         $mealMinutes = (int)($summary['meal_minutes'] ?? 0);
         $deptName = (string)$first['departamento'];
@@ -181,6 +193,9 @@ SQL;
             ],
             'marcas_originales' => array_column($punches, 'punch_time'),
             'fecha' => $reportDate,
+            'entrada_nocturna' => $overnight && !$exitOnly && !$entryOutsideRange,
+            'estado_salida' => $departureStatus,
+            'total_marcas_turno' => count($punches),
             'jornada' => !empty($first['hora_inicio']) && !empty($first['hora_fin'])
                 ? substr($first['hora_inicio'], 0, 5) . '-' . substr($first['hora_fin'], 0, 5)
                 : ($first['shift_name'] ?? '—'),
