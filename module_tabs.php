@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function render_module_tabs(string $activeModule): void
+function portal_modules(): array
 {
     $checadorRoute = 'sin_acceso.php';
     foreach ([
@@ -15,7 +15,7 @@ function render_module_tabs(string $activeModule): void
             break;
         }
     }
-    $modules = [
+    return [
         ['inicio', 'Inicio', 'inicio.php', true],
         ['vacations', 'Vacaciones', 'vacaciones_personal.php', has_permission('vacations_view')],
         ['credentials', 'Licencias y aptos médicos', 'licencias_aptos.php', has_permission('credentials_view')],
@@ -29,10 +29,14 @@ function render_module_tabs(string $activeModule): void
         ['users', 'Usuarios de plataforma', 'users.php', has_permission('platform_users_manage')],
         ['settings', 'Configuración', 'settings.php', has_permission('settings_manage')],
     ];
+}
+
+function render_module_tabs(string $activeModule): void
+{
     ?>
     <nav class="portal-nav" aria-label="Módulos principales">
         <div class="portal-nav-title">Módulos</div>
-        <?php foreach ($modules as [$key, $label, $url, $allowed]): ?>
+        <?php foreach (portal_modules() as [$key, $label, $url, $allowed]): ?>
             <?php if ($allowed): ?>
                 <a href="<?=h($url)?>" <?=$activeModule === $key ? 'aria-current="page"' : ''?>>
                     <?=portal_icon($key)?><span><?=h($label)?></span>

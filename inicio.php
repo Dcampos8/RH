@@ -5,6 +5,28 @@ require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/module_tabs.php';
 require_login();
 $branding = branding_settings();
+$modules = array_filter(portal_modules(), static fn(array $item): bool => $item[0] !== 'inicio' && $item[3]);
+$descriptions = [
+    'vacations' => 'Solicitudes, saldos y programación por fecha.',
+    'credentials' => 'Vigencias de licencias y aptos médicos.',
+    'calendar' => 'Descansos obligatorios y fechas de la empresa.',
+    'checador' => 'Asistencia, checadas y horarios.',
+    'overtime' => 'Capturas y consulta de horas extras.',
+    'anniversaries' => 'Cumpleaños y aniversarios laborales.',
+    'interviews' => 'Seguimiento de aspirantes y vacantes.',
+    'seniority' => 'Antigüedad del personal a la fecha de corte.',
+    'legal' => 'Consulta y seguimiento de notificaciones.',
+    'users' => 'Cuentas de acceso a la plataforma.',
+    'settings' => 'Marca y ajustes del portal.',
+];
+$accountCount = null;
+if (is_admin_user()) {
+    try {
+        $accountCount = (int)db()->query("SELECT COUNT(*) FROM dbo.sys_user WHERE LOWER(username) <> N'admin'")->fetchColumn();
+    } catch (Throwable $exception) {
+        error_log('[Inicio: cuentas] ' . $exception->getMessage());
+    }
+}
 $cards = [];
 $today = date('Y-m-d');
 $limit = (new DateTimeImmutable('today +7 days'))->format('Y-m-d');
@@ -48,10 +70,36 @@ if (has_permission('interviews_view')) {
     });
 }
 ?>
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inicio</title><link rel="stylesheet" href="assets/app.css"></head>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inicio</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/home.css"></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'])?></div></div>
 <?php render_module_tabs('inicio'); ?><h1>Inicio</h1>
-<?php if ($cards): ?><section class="card stats" aria-label="Pendientes"><?php foreach ($cards as [$label,$url,$count]): ?><div><b><?=h($count ?? '—')?></b><br><a href="<?=h($url)?>"><?=h($label)?></a><?php if ($count === null): ?><br>Consulta temporalmente no disponible<?php endif; ?></div><?php endforeach; ?></section>
-<?php else: ?><p>Selecciona un módulo para comenzar.</p><?php endif; ?>
+<?php if (is_admin_user()): ?>
+<section class="card home-admin" aria-labelledby="home-admin-title">
+<div><h2 id="home-admin-title">Administración</h2>
+<p><?=h(count($modules))?> módulos disponibles<?php if ($accountCount !== null): ?> · <?=h($accountCount)?> cuentas administrables<?php endif; ?></p></div>
+<div class="home-actions"><a class="button" href="settings.php?tab=permisos">Administrar permisos</a><a class="button button-secondary" href="users.php">Gestionar usuarios</a></div>
+</section>
+<?php endif; ?>
+<?php if ($cards): ?>
+<section aria-labelledby="home-pending"><h2 id="home-pending">Pendientes</h2><div class="home-grid">
+<?php foreach ($cards as [$label,$url,$count]): ?>
+<a class="home-card" href="<?=h($url)?>"><strong class="home-count"><?=h($count ?? '—')?></strong><span><?=h($label)?></span>
+<?php if ($count === null): ?><small>Consulta temporalmente no disponible</small><?php endif; ?></a>
+<?php endforeach; ?>
+</div></section>
+<?php endif; ?>
+<section class="home-modules" aria-labelledby="home-modules-title">
+<h2 id="home-modules-title">Mis módulos</h2>
+<?php if (!$modules): ?><p>Tu cuenta todavía no tiene módulos habilitados.</p><?php else: ?>
+<div class="home-grid">
+<?php foreach ($modules as [$icon,$label,$url]): ?>
+<?php if ($icon === 'checador' && has_permission('report_view')) $url = 'dashboard_checador.php'; ?>
+<a class="home-card home-module" href="<?=h($url)?>">
+<span class="home-icon"><?=portal_icon($icon)?></span><span><strong><?=h($label)?></strong><small><?=h($descriptions[$icon])?></small></span>
+<span aria-hidden="true">↗</span></a>
+<?php endforeach; ?>
+</div>
+<?php endif; ?>
+</section>
 </main></body></html>
