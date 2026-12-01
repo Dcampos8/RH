@@ -9,11 +9,9 @@ if ($installed) {
     header('Location: login.php', true, 303);
     exit;
 }
-$setupKey = getenv('RH_SETUP_KEY') ?: '';
-$localRequest = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
-if (strlen($setupKey) < 24 || (!$localRequest && (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS'] === 'off'))) {
+if (!portal_is_local_request()) {
     http_response_code(403);
-    exit('El instalador requiere RH_SETUP_KEY y acceso por HTTPS o desde la PC del servidor.');
+    exit('Abre el instalador desde localhost en la PC donde corre el servidor web.');
 }
 
 $modules = [
@@ -49,14 +47,13 @@ try {
             exit;
         }
         if ($action === 'instance') {
-            if (!hash_equals($setupKey, (string)($_POST['setup_key'] ?? ''))) throw new InvalidArgumentException('Clave de instalación incorrecta.');
             $server = trim((string)($_POST['server'] ?? ''));
             if (!preg_match('/^[a-zA-Z0-9_.\\\\,\-]+$/D', $server)) throw new InvalidArgumentException('Indica una instancia válida. Ejemplo: SERVIDOR\\SQLEXPRESS.');
             session_regenerate_id(true);
-            $_SESSION['rh_install'] = ['server'=>$server, 'key'=>hash('sha256',$setupKey)];
+            $_SESSION['rh_install'] = ['server'=>$server];
             $step = 2;
         } else {
-            if (!$server || !hash_equals(hash('sha256',$setupKey), $state['key'] ?? '')) throw new InvalidArgumentException('Confirma la instancia y la clave de instalación.');
+            if (!$server) throw new InvalidArgumentException('Confirma la instancia de SQL Server.');
             $step = 2;
             if ($action === 'back') {
                 unset($_SESSION['rh_install']['modules']);
@@ -183,7 +180,6 @@ function install_portal(array $modules, array $selected, string $server, string 
 <?php if ($step === 1): ?>
 <h2>Instancia SQL Server</h2>
 <p><label>Instancia <input name="server" value="<?=h($server)?>" placeholder="SERVIDOR\SQLEXPRESS" required></label></p>
-<p><label>Clave de instalación <input name="setup_key" type="password" required></label></p>
 <button name="action" value="instance">Continuar</button>
 <?php elseif ($step === 2): ?>
 <h2>Módulos</h2><p>Instancia <?=h($server)?></p>

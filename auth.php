@@ -11,6 +11,15 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/audit.php';
 
+function portal_is_local_request(): bool
+{
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        && (bool)preg_match('/^(?:localhost|127[.]0[.]0[.]1|\[::1\])(?::[0-9]+)?$/D', $host)
+        && !isset($_SERVER['HTTP_FORWARDED']) && !isset($_SERVER['HTTP_X_FORWARDED_FOR'])
+        && !isset($_SERVER['HTTP_X_REAL_IP']);
+}
+
 function csrf_token(): string
 {
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));

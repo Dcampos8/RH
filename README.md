@@ -113,7 +113,7 @@ Los saldos y movimientos anteriores del portal en CHECADOR no se migran automát
 
 ## Instalación desde cero
 
-En una copia nueva del portal sin `config.php`, define `RH_SETUP_KEY` con una clave aleatoria de al menos 24 caracteres en el entorno del servidor web. Abre `instalar.php` por HTTPS o desde localhost. El asistente primero pide la instancia, luego deja elegir los módulos y al final solicita las credenciales SQL y la contraseña inicial de admin (12 a 72 bytes). Requiere `pdo_sqlsrv`, una instancia con certificado TLS de confianza y un usuario SQL con permiso para crear las bases. Retira `RH_SETUP_KEY` al concluir.
+En una copia nueva del portal sin `config.php`, abre `http://localhost/rh/instalar.php` desde la PC donde corre el servidor web. Ajusta la ruta si la carpeta tiene otro nombre. El asistente solo admite acceso local. El asistente primero pide la instancia, luego deja elegir los módulos y al final solicita las credenciales SQL y la contraseña inicial de admin (12 a 72 bytes). Requiere `pdo_sqlsrv`, una instancia con certificado TLS de confianza y un usuario SQL con permiso para crear las bases.
 
 Se crea CHECADOR para cuentas y configuración, más ADMP24 y H_EXTRAS solo cuando los módulos elegidos los requieren. Los nombres de destino deben estar libres. El instalador usa tablas vacías adaptadas al portal y crea únicamente la cuenta inicial y los ajustes necesarios. Al terminar escribe `config.php` sin reemplazar un archivo existente. Protege ese archivo con los permisos del sistema operativo.
 
