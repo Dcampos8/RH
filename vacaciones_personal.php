@@ -13,6 +13,7 @@ $selected = filter_input(INPUT_GET, 'empleado', FILTER_VALIDATE_INT, ['options'=
 $search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $employees = $balances = $requests = $payments = [];
 $employee = null;
+$enjoyedDates = [];
 $error = '';
 try {
     $pdo = db_admp24();
@@ -53,6 +54,14 @@ try {
             ${$key} = $stmt->fetchAll(PDO::FETCH_NUM);
             $stmt->closeCursor();
         }
+        $stmt = $pdo->prepare('SELECT p.rh_solicitud_id, CONVERT(char(10), g.fecha, 23) AS fecha
+            FROM dbo.rh_vacaciones_dias_gozados g JOIN dbo.vacaciones_periodos p ON p.rh_solicitud_id=g.solicitud_id
+            WHERE p.id_empleado=? ORDER BY g.fecha');
+        $stmt->execute([$selected]);
+        while ($day = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $enjoyedDates[$day['rh_solicitud_id']][] = (new DateTimeImmutable($day['fecha']))->format('d/m/Y');
+        }
+
     }
 } catch (Throwable $exception) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
@@ -105,8 +114,9 @@ try {
 </select></label>
 <label>Días a gozar<input name="gozar" type="number" min="0" max="366" value="0" required></label>
 <label>Días a pagar<input name="pagar" type="number" min="0" max="366" value="0" required></label>
+<label>Observaciones<textarea name="observaciones" maxlength="250"></textarea></label>
 <button name="action" value="solicitar">Guardar solicitud</button></form>
-<p class="hint">En una solicitud mixta indica por separado los días a gozar y los días a pagar.</p></section>
+<p class="hint">Los días de goce se validan con las reglas de Vacaciones del Calendario laboral. En una solicitud mixta, indica por separado los días a gozar y los días a pagar.</p></section>
 <?php endif; ?>
 <?php foreach ([
     ['Saldos en ADMP24', ['Año vigente','Días pendientes','Correspondientes','Gozados al corte','Pagados al corte','Fecha de corte'], $balances],
@@ -115,16 +125,25 @@ try {
 ] as [$title,$headers,$rows]): ?>
 <section class="card table-wrap"><h2><?=h($title)?></h2>
 <?php if (!$rows): ?><p>Sin registros.</p><?php else: ?>
-<table><thead><tr><?php foreach ($headers as $label): ?><th><?=h($label)?></th><?php endforeach; ?><?php if ($title === 'Solicitudes en ADMP24'): ?><th>Acciones</th><?php endif; ?></tr></thead><tbody>
+<table><thead><tr><?php foreach ($headers as $label): ?><th><?=h($label)?></th><?php endforeach; ?><?php if ($title === 'Solicitudes en ADMP24'): ?><th>Fechas gozadas</th><th>Acciones</th><?php endif; ?></tr></thead><tbody>
 <?php foreach ($rows as $row): ?><tr><?php foreach ($title === 'Solicitudes en ADMP24' ? array_slice($row,0,-1) : $row as $value): ?><td><?=h($value ?? '—')?></td><?php endforeach; ?>
-<?php if ($title === 'Solicitudes en ADMP24'): ?><td><button type="button" data-vacation-format="<?=h(json_encode([$row[0],$row[2],$row[3],$row[4],$row[8],$row[9]], JSON_INVALID_UTF8_SUBSTITUTE))?>">Imprimir solicitud</button>
+<?php if ($title === 'Solicitudes en ADMP24'): ?>
+<td><?=h(implode(', ', $enjoyedDates[$row[12] ?? ''] ?? []) ?: '—')?></td><td><button type="button" data-vacation-format="<?=h(json_encode([$row[0],$row[2],$row[3],$row[4],$row[8],$row[9]], JSON_INVALID_UTF8_SUBSTITUTE))?>">Imprimir solicitud</button>
+<?php if (!empty($row[12])): ?><a class="button button-secondary" href="vacaciones_formato.php?id=<?=h($row[12])?>">Descargar formato Excel</a><?php endif; ?>
 <?php if ($manage && !empty($row[12]) && in_array($row[10], ['P','A'],true)): ?>
 <?php if ($row[10] === 'P' || (int)$row[8] > 0): ?>
 <form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="solicitud" value="<?=h($row[12])?>">
 <?php if ($row[10] === 'P'): ?>
 <?php if ((int)$row[9] > 0): ?><label>Monto pagado<input name="monto" type="number" min="0.01" step="0.01" required></label><label>Fecha de pago<input name="fecha_pago" type="date" required></label><?php endif; ?>
 <button name="action" value="autorizar">Autorizar</button>
-<?php else: ?><button name="action" value="gozada">Marcar gozada</button><?php endif; ?>
+<?php else: ?>
+<details><summary>Registrar fechas gozadas</summary>
+<?php for ($day = 1; $day <= (int)$row[8]; ++$day): ?>
+<label>Día <?=h($day)?><input type="date" name="dias_gozados[]" min="<?=h($row[5])?>" max="<?=h(min($row[6], date('Y-m-d')))?>" required></label>
+<?php endfor; ?>
+<button name="action" value="gozada">Guardar fechas gozadas</button>
+</details>
+<?php endif; ?>
 </form>
 <?php endif; ?>
 <?php if ($row[10] === 'P'): ?>

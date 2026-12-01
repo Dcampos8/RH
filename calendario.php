@@ -4,6 +4,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/module_tabs.php';
 require_once __DIR__ . '/calendar_dates.php';
+require_once __DIR__ . '/vacation_admp.php';
 
 require_permission('calendar_view');
 $manage = has_permission('calendar_manage');
@@ -11,14 +12,31 @@ $year = filter_input(INPUT_GET, 'anio', FILTER_VALIDATE_INT, ['options' => ['min
 $error = '';
 $rows = calendar_mexico_dates($year);
 $selected = null;
+$vacationRules = null;
 $types = [0 => 'Festivo sin descanso obligatorio', 1 => 'No laborable'];
 $branding = branding_settings();
 try {
     $pdo = db();
+    if ($manage) $vacationRules = vacation_calendar_settings($pdo);
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_permission('calendar_manage');
         if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
             throw new InvalidArgumentException('La solicitud venció. Recarga la página.');
+        }
+        if (($_POST['action'] ?? '') === 'vacation_rules') {
+            if ($vacationRules === null) throw new InvalidArgumentException('Ejecuta sql/vacations_calendar_settings.sql.');
+            $mask = 0;
+            foreach ((array)($_POST['omit'] ?? []) as $day) {
+                $mask |= 1 << (vacation_integer($day, 1, 7) - 1);
+            }
+            if ($mask === 127) throw new InvalidArgumentException('Deja al menos un día de la semana habilitado.');
+            $pdo->beginTransaction();
+            $pdo->prepare('UPDATE dbo.rh_vacation_calendar_settings SET omit_weekdays=?,use_lft=?,use_internal=? WHERE id=1')
+                ->execute([$mask,isset($_POST['use_lft']) ? 1 : 0,isset($_POST['use_internal']) ? 1 : 0]);
+            audit_event('VACATION_CALENDAR_CHANGED', 'Actualizó los días excluidos del goce.', (int)$_SESSION['app_user_id']);
+            $pdo->commit();
+            header('Location: calendario.php?anio=' . $year . '&vacaciones_guardado=1', true, 303);
+            exit;
         }
         $input = (string)($_POST['fecha'] ?? '');
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input);
@@ -76,6 +94,24 @@ try {
 <h1>Calendario laboral</h1>
 <p class="hint">Los descansos federales se muestran automáticamente según el <a href="https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf#page=23" target="_blank" rel="noopener noreferrer">artículo 74 de la Ley Federal del Trabajo</a>. Registra las jornadas electorales ordinarias que correspondan a tu ubicación y los días internos de la empresa.</p>
 <?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php if ($manage): ?>
+<section class="card"><h2>Días que omite Vacaciones</h2>
+<?php if (isset($_GET['vacaciones_guardado'])): ?><p class="ok">Reglas guardadas.</p><?php endif; ?>
+<?php if ($vacationRules === null): ?><p>Ejecuta sql/vacations_calendar_settings.sql para editar las reglas.</p>
+<?php else: ?>
+<form method="post" class="filters">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<fieldset><legend>Omitir días de la semana</legend>
+<?php foreach ([1=>'Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as $key=>$day): ?>
+<label class="inline"><input type="checkbox" name="omit[]" value="<?=h($key)?>" <?=((int)$vacationRules['omit_weekdays'] & (1 << ($key - 1))) ? 'checked' : ''?>> <?=h($day)?></label>
+<?php endforeach; ?>
+</fieldset>
+<label class="inline"><input type="checkbox" name="use_lft" <?=$vacationRules['use_lft'] ? 'checked' : ''?>> Omitir descansos obligatorios de la LFT</label>
+<label class="inline"><input type="checkbox" name="use_internal" <?=$vacationRules['use_internal'] ? 'checked' : ''?>> Omitir fechas marcadas como no laborables en este calendario</label>
+<button name="action" value="vacation_rules">Guardar reglas de vacaciones</button>
+</form>
+<?php endif; ?></section>
+<?php endif; ?>
 <form method="get" class="filters"><label>Año<input type="number" name="anio" min="1900" max="9998" value="<?=h($year)?>"></label><button>Consultar</button></form>
 <?php if ($manage): ?>
 <section class="card"><h2><?=$selected ? 'Editar fecha' : 'Agregar fecha'?></h2>
