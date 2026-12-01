@@ -386,3 +386,13 @@ body.login-page { min-height: 100vh; padding: 20px; }
 .portal-page button:disabled { opacity: .55; cursor: not-allowed; }
 .list-pagination { justify-content: center; margin: 16px 0 0; box-shadow: none; }
 .list-pagination span { padding: 0 6px; color: var(--muted); font-size: 13px; }
+
+/* Calendar vacation rules */
+.vacation-rules-form { display:grid; gap:14px; }
+.vacation-rules-form button { justify-self:start; }
+.vacation-weekdays { min-width:0; margin:0; padding:10px 0 0; border:0; }
+.vacation-weekdays legend { padding:0; color:var(--ink); font-weight:650; }
+.vacation-rule-options { display:flex; flex-wrap:wrap; gap:8px; }
+.vacation-rule-option { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; min-width:0 !important; min-height:38px; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+.vacation-rule-option:has(input:checked) { background:#e9f1fb; border-color:#a9bfdc; }
+.vacation-rule-option input[type="checkbox"] { flex:none; width:16px; height:16px; min-height:0; margin:0; padding:0; accent-color:var(--brand-dark); }

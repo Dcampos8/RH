@@ -99,15 +99,15 @@ try {
 <?php if (isset($_GET['vacaciones_guardado'])): ?><p class="ok">Reglas guardadas.</p><?php endif; ?>
 <?php if ($vacationRules === null): ?><p>Ejecuta sql/vacations_calendar_settings.sql para editar las reglas.</p>
 <?php else: ?>
-<form method="post" class="filters">
+<form method="post" class="vacation-rules-form">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-<fieldset><legend>Omitir días de la semana</legend>
+<fieldset class="vacation-weekdays"><legend>Omitir días de la semana</legend><div class="vacation-rule-options">
 <?php foreach ([1=>'Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as $key=>$day): ?>
-<label class="inline"><input type="checkbox" name="omit[]" value="<?=h($key)?>" <?=((int)$vacationRules['omit_weekdays'] & (1 << ($key - 1))) ? 'checked' : ''?>> <?=h($day)?></label>
+<label class="vacation-rule-option"><input type="checkbox" name="omit[]" value="<?=h($key)?>" <?=((int)$vacationRules['omit_weekdays'] & (1 << ($key - 1))) ? 'checked' : ''?>> <?=h($day)?></label>
 <?php endforeach; ?>
-</fieldset>
-<label class="inline"><input type="checkbox" name="use_lft" <?=$vacationRules['use_lft'] ? 'checked' : ''?>> Omitir descansos obligatorios de la LFT</label>
-<label class="inline"><input type="checkbox" name="use_internal" <?=$vacationRules['use_internal'] ? 'checked' : ''?>> Omitir fechas marcadas como no laborables en este calendario</label>
+</div></fieldset>
+<div class="vacation-rule-options"><label class="vacation-rule-option"><input type="checkbox" name="use_lft" <?=$vacationRules['use_lft'] ? 'checked' : ''?>> Omitir descansos obligatorios de la LFT</label>
+<label class="vacation-rule-option"><input type="checkbox" name="use_internal" <?=$vacationRules['use_internal'] ? 'checked' : ''?>> Omitir fechas marcadas como no laborables en este calendario</label></div>
 <button name="action" value="vacation_rules">Guardar reglas de vacaciones</button>
 </form>
 <?php endif; ?></section>
