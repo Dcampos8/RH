@@ -240,12 +240,24 @@ SELECT CONVERT(char(10), dias.fecha, 23) AS fecha, e.id, e.emp_pin, e.emp_firstn
        d.dept_name AS departamento, s.shift_name,
        CONVERT(time(0), s.shift_start) AS inicio, CONVERT(time(0), s.shift_end) AS fin
 FROM dias
-JOIN dbo.rh_employee_schedule a ON a.valid_from <= dias.fecha AND (a.valid_to IS NULL OR a.valid_to >= dias.fecha)
-  AND a.weekday = DATEDIFF(day, CONVERT(date, '19000101', 112), dias.fecha) % 7 + 1
-JOIN dbo.hr_employee e ON e.id = a.employee_id AND e.emp_active = 1
-JOIN dbo.att_shift s ON s.id = a.shift_id
+CROSS JOIN dbo.hr_employee e
+OUTER APPLY (
+    SELECT TOP (1) detail.shift_ID
+    FROM dbo.att_day_details detail
+    WHERE detail.employee_id = e.id AND CONVERT(date, detail.att_date) = dias.fecha
+    ORDER BY detail.sortindex
+) dd
+OUTER APPLY (
+    SELECT TOP (1) a.shift_id
+    FROM dbo.rh_employee_schedule a
+    WHERE a.employee_id = e.id AND a.valid_from <= dias.fecha AND (a.valid_to IS NULL OR a.valid_to >= dias.fecha)
+      AND a.weekday = DATEDIFF(day, CONVERT(date, '19000101', 112), dias.fecha) % 7 + 1
+    ORDER BY a.valid_from DESC, a.id DESC
+) a
+LEFT JOIN dbo.att_shift s ON s.id = COALESCE(dd.shift_ID, a.shift_id)
 LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept
-ORDER BY dias.fecha, e.id, a.valid_from DESC, a.id DESC
+WHERE e.emp_active = 1
+ORDER BY dias.fecha, e.id
 OPTION (MAXRECURSION 367)
 SQL);
             $holidays = [];
@@ -267,20 +279,19 @@ SQL);
                 if (isset($seen[$key]) || !empty($holidays[$day]['no_laborable'])) continue;
                 $seen[$key] = true;
                 [$entry, $exit] = attendance_shift_times($shift['shift_name'], $shift['inicio'], $shift['fin']);
-                if (!$entry || !$exit) continue;
-                $finish = new DateTimeImmutable($day . ' ' . $exit);
-                if ($exit < $entry) $finish = $finish->modify('+1 day');
+                $finish = new DateTimeImmutable($day . ' ' . ($entry && $exit ? $exit : '00:00:00'));
+                if (!$entry || !$exit || $exit < $entry) $finish = $finish->modify('+1 day');
                 if ($finish >= $now) continue;
                 $department = (string)$shift['departamento'];
                 if ($department !== '') $departments[$department] = $department;
                 $allRows[] = [
                     'fecha' => $day, 'entrada_fecha' => null, 'empleado' => trim($shift['emp_firstname'] . ' ' . $shift['emp_lastname']),
-                    'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: $entry,
+                    'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: ($entry ?: 'Sin horario'),
                     'estado' => 'Ausentismo', 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
                     'entrada' => '—', 'salida' => '—', 'salida_comida' => '—', 'regreso_comida' => '—',
                     'entrada_extra' => '—', 'salida_extra' => '—', 'tiempo_extra' => '—', 'comida' => '—',
                     'has_meal' => false, 'has_overtime' => false, 'detalle_marcas' => [],
-                    'marcas_originales' => [], 'diagnostico' => ['Motivo' => 'Turno asignado concluido sin marcas vinculadas'],
+                    'marcas_originales' => [], 'diagnostico' => ['Motivo' => $entry && $exit ? 'Turno concluido sin marcas vinculadas' : 'Día concluido sin checadas y sin horario asignado'],
                 ];
             }
         }
