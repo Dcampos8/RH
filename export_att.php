@@ -13,7 +13,10 @@ $filters = [
     'departamento' => (string)($_GET['departamento'] ?? ''),
 ];
 
-$raw = ($_GET['modo'] ?? '') === 'marcas';
+$mode = $_GET['modo'] ?? '';
+$raw = in_array($mode, ['marcas', 'ver'], true);
+$headings = ['Folio', 'Fecha y hora original', 'PIN', 'Nombre', 'Apellidos', 'Departamento',
+    'Tipo de marca', 'Estado del reloj', 'Código del reloj', 'ID terminal', 'Terminal'];
 
 try {
     if (!extension_loaded('pdo_sqlsrv')) {
@@ -36,13 +39,47 @@ try {
             ORDER BY p.punch_time, p.id');
         $marks->execute([$from, $end->modify('+1 day')->format('Y-m-d')]);
     } else {
+        if ($mode === 'retardos') {
+            $filters['estado'] = 'retardo';
+        }
         $report = build_attendance_report(db(), $from, $to, $filters);
+        if ($mode === 'retardos') {
+            require_once __DIR__ . '/staff_xlsx.php';
+            $rows = [['FECHA Y HORA', '', 'PIN', 'Empleado', 'Jornada', 'Estatus', 'Minutos', "Descuento\n(\$3/min)"]];
+            usort($report['rows'], static fn(array $a, array $b): int =>
+                [$a['entrada_fecha'], $a['pin']] <=> [$b['entrada_fecha'], $b['pin']]);
+            foreach ($report['rows'] as $row) {
+                $entry = new DateTimeImmutable($row['entrada_fecha']);
+                $rows[] = [$entry->format('d/m/Y'), $entry->format('H:i:s'), $row['pin'], $row['empleado'],
+                    $row['jornada'], $row['estado'], $row['minutos'], $row['descuento']];
+            }
+            download_staff_xlsx("retardos_{$from}_a_{$to}.xlsx", ['Retardos' => $rows], true);
+        }
     }
 } catch (Throwable $exception) {
     http_response_code($exception instanceof InvalidArgumentException ? 400 : 500);
     header('Content-Type: text/plain; charset=utf-8');
     echo $exception instanceof InvalidArgumentException || $exception instanceof RuntimeException
         ? $exception->getMessage() : 'No se pudo consultar CHECADOR. Revisa la conexión y los permisos de SQL.';
+    exit;
+}
+
+if ($mode === 'ver') {
+    require_once __DIR__ . '/branding.php';
+    require_once __DIR__ . '/module_tabs.php';
+    $branding = branding_settings();
+    $query = ['desde' => $from, 'hasta' => $to];
+    ?>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Checadas originales</title><link rel="stylesheet" href="assets/app.css"></head>
+<body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
+<?php render_module_tabs('checador'); ?>
+<h1>Checadas originales</h1><p><?=h($from)?> al <?=h($to)?></p>
+<p><a href="index.php?<?=h(http_build_query($query))?>">Volver al reporte</a>
+<a class="button" href="export_att.php?<?=h(http_build_query($query + ['modo' => 'marcas']))?>">Descargar todas las checadas</a></p>
+<section class="card table-wrap"><table><thead><tr><?php foreach ($headings as $heading): ?><th><?=h($heading)?></th><?php endforeach; ?></tr></thead><tbody>
+<?php while ($mark = $marks->fetch(PDO::FETCH_NUM)): ?><tr><?php foreach ($mark as $field): ?><td><?=h($field ?? '—')?></td><?php endforeach; ?></tr><?php endwhile; ?>
+</tbody></table></section></main></body></html>
+    <?php
     exit;
 }
 
@@ -66,8 +103,7 @@ header('Cache-Control: no-store');
 $out = fopen('php://output', 'wb');
 fwrite($out, "\xEF\xBB\xBF"); // BOM para que Excel respete acentos
 if ($raw) {
-    fputcsv($out, ['Folio', 'Fecha y hora original', 'PIN', 'Nombre', 'Apellidos', 'Departamento',
-        'Tipo de marca', 'Estado del reloj', 'Código del reloj', 'ID terminal', 'Terminal'], ',', '"', '');
+    fputcsv($out, $headings, ',', '"', '');
     while ($mark = $marks->fetch(PDO::FETCH_NUM)) {
         fputcsv($out, array_map($cell, $mark), ',', '"', '');
     }

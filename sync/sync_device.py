@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 import sys
 import argparse
-from datetime import datetime, timezone, time, timedelta
+from collections import Counter
+from datetime import datetime, timezone
 
 import pyodbc
 from zk import ZK
@@ -92,8 +93,6 @@ def main(actor_id: int | None, scheduled: bool) -> int:
         terminal_users = device.get_users() or []
         attendance = device.get_attendance() or []
         sync_day = local_now.date()
-        day_start = datetime.combine(sync_day, time.min)
-        day_end = day_start + timedelta(days=1)
         by_pin = {str(getattr(u, "user_id", "")).strip(): u for u in terminal_users}
 
         with sql_connection() as connection:
@@ -147,28 +146,34 @@ def main(actor_id: int | None, scheduled: bool) -> int:
             terminal_row = cursor.fetchone()
             terminal_id = terminal_row[0] if terminal_row else None
             is_punch_identity, next_punch_id = allocate_id(cursor, "dbo.att_punches")
-            cursor.execute("SELECT emp_id, punch_time FROM dbo.att_punches WHERE punch_time >= ? AND punch_time < ?", day_start, day_end)
-            known_marks = {(emp_id, stamp.replace(microsecond=0)) for emp_id, stamp in cursor.fetchall()}
-            imported_marks = skipped_marks = skipped_old_marks = unmatched_marks = 0
-            today_marks = 0
+            known_marks = Counter()
+            if attendance:
+                stamps = [mark.timestamp for mark in attendance]
+                cursor.execute(
+                    """SELECT emp_id, punch_time, workcode, workstate, terminal_id, punch_type
+                       FROM dbo.att_punches WHERE punch_time >= ? AND punch_time <= ?""",
+                    min(stamps), max(stamps),
+                )
+                for employee_id, stamp, code, state, terminal, punch in cursor:
+                    known_marks[(employee_id, stamp, str(code or "").strip(),
+                                 str(state if state is not None else "").strip(), terminal,
+                                 str(punch if punch is not None else "").strip())] += 1
+            imported_marks = skipped_marks = unmatched_marks = 0
 
-            for mark in attendance:
-                if mark.timestamp.date() != sync_day:
-                    skipped_old_marks += 1
-                    continue
-                today_marks += 1
+            for mark in sorted(attendance, key=lambda item: item.timestamp):
                 emp_id = emp_id_by_pin.get(str(mark.user_id).strip())
                 if emp_id is None:
                     unmatched_marks += 1
                     continue
-                stamp = mark.timestamp.replace(microsecond=0)
-                if (emp_id, stamp) in known_marks:
-                    skipped_marks += 1
-                    continue
                 fields = ["emp_id", "punch_time", "workcode", "workstate", "terminal_id", "punch_type"]
-                values = [emp_id, stamp, str(getattr(mark, "workcode", "") or ""),
+                values = [emp_id, mark.timestamp, str(getattr(mark, "workcode", "") or ""),
                           str(getattr(mark, "status", "") or ""), terminal_id,
                           str(getattr(mark, "punch", "") or "")]
+                key = tuple(values)
+                if known_marks[key]:
+                    known_marks[key] -= 1
+                    skipped_marks += 1
+                    continue
                 if not is_punch_identity:
                     fields.insert(0, "id")
                     values.insert(0, next_punch_id)
@@ -177,14 +182,12 @@ def main(actor_id: int | None, scheduled: bool) -> int:
                     f"INSERT INTO dbo.att_punches ({', '.join('[' + f + ']' for f in fields)}) "
                     f"VALUES ({', '.join('?' for _ in fields)})", values,
                 )
-                known_marks.add((emp_id, stamp))
                 imported_marks += 1
 
             result_text = (
             f"OK: usuarios reloj→SQL {imported_users}; usuarios SQL→reloj {pushed_users}; "
-            f"fecha local {sync_day.isoformat()}; checadas hoy en reloj {today_marks}; "
+            f"fecha local {sync_day.isoformat()}; checadas disponibles en reloj {len(attendance)}; "
             f"checadas nuevas en SQL {imported_marks}; ya existentes {skipped_marks}; "
-            f"de otra fecha descartadas {skipped_old_marks}; "
             f"sin empleado asociado {unmatched_marks}; {clock_status}."
             )
             audit(cursor, "SYNC_OK", result_text, actor_id)

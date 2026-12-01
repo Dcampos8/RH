@@ -17,7 +17,7 @@ function build_attendance_report(PDO $pdo, string $from, string $to, array $filt
 
     $start = DateTimeImmutable::createFromFormat('!Y-m-d', $from);
     $end = DateTimeImmutable::createFromFormat('!Y-m-d', $to);
-    if (!$start || !$end || $end < $start || $start->diff($end)->days > 366) {
+    if (!$start || !$end || $start->format('Y-m-d') !== $from || $end->format('Y-m-d') !== $to || $end < $start || $start->diff($end)->days > 366) {
         throw new InvalidArgumentException('El rango de fechas no es válido o excede 367 días.');
     }
 
@@ -124,6 +124,15 @@ SQL;
         $index !== null ? new DateTimeImmutable((string)$punches[$index]['punch_time']) : null;
 
     $allRows = [];
+    $marked = [];
+    foreach ($groups as $marks) {
+        $firstMark = $marks[0];
+        $shiftDate = $firstMark['fecha'];
+        if (!empty($firstMark['solo_salida'])) {
+            $shiftDate = (new DateTimeImmutable($shiftDate))->modify('-1 day')->format('Y-m-d');
+        }
+        $marked[$firstMark['emp_id'] . '|' . $shiftDate] = true;
+    }
     $departments = [];
     foreach ($groups as $punches) {
         $first = $punches[0];
@@ -172,6 +181,10 @@ SQL;
             ],
             'marcas_originales' => array_column($punches, 'punch_time'),
             'fecha' => $reportDate,
+            'jornada' => !empty($first['hora_inicio']) && !empty($first['hora_fin'])
+                ? substr($first['hora_inicio'], 0, 5) . '-' . substr($first['hora_fin'], 0, 5)
+                : ($first['shift_name'] ?? '—'),
+            'entrada_fecha' => $exitOnly ? null : $firstAt->format('Y-m-d H:i:s'),
             'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
             'pin' => (string)$first['emp_pin'],
             'departamento' => $deptName,
@@ -198,6 +211,66 @@ SQL;
         ];
     }
 
+    if (in_array($filterStatus, ['todos', 'ausencia'], true)) {
+        require_once __DIR__ . '/calendar_dates.php';
+        $now = new DateTimeImmutable();
+        $last = min($end, $now->setTime(0, 0));
+        if ($last >= $start) {
+            $stmt = $pdo->prepare(<<<'SQL'
+WITH dias AS (
+    SELECT CONVERT(date, ?) AS fecha
+    UNION ALL SELECT DATEADD(day, 1, fecha) FROM dias WHERE fecha < CONVERT(date, ?)
+)
+SELECT CONVERT(char(10), dias.fecha, 23) AS fecha, e.id, e.emp_pin, e.emp_firstname, e.emp_lastname,
+       d.dept_name AS departamento, s.shift_name,
+       CONVERT(time(0), s.shift_start) AS inicio, CONVERT(time(0), s.shift_end) AS fin
+FROM dias
+JOIN dbo.rh_employee_schedule a ON a.valid_from <= dias.fecha AND (a.valid_to IS NULL OR a.valid_to >= dias.fecha)
+  AND a.weekday = DATEDIFF(day, CONVERT(date, '19000101', 112), dias.fecha) % 7 + 1
+JOIN dbo.hr_employee e ON e.id = a.employee_id AND e.emp_active = 1
+JOIN dbo.att_shift s ON s.id = a.shift_id
+LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept
+ORDER BY dias.fecha, e.id, a.valid_from DESC, a.id DESC
+OPTION (MAXRECURSION 367)
+SQL);
+            $holidays = [];
+            for ($year = (int)$start->format('Y'); $year <= (int)$last->format('Y'); ++$year) {
+                $holidays += calendar_mexico_dates($year);
+            }
+            if ($pdo->query("SELECT OBJECT_ID(N'dbo.rh_calendar', N'U')")->fetchColumn() !== null) {
+                $daysOff = $pdo->prepare('SELECT CONVERT(char(10), fecha, 23) FROM dbo.rh_calendar WHERE no_laborable = 1 AND fecha BETWEEN ? AND ?');
+                $daysOff->execute([$from, $last->format('Y-m-d')]);
+                foreach ($daysOff->fetchAll(PDO::FETCH_COLUMN) as $dayOff) {
+                    $holidays[$dayOff]['no_laborable'] = true;
+                }
+            }
+            $stmt->execute([$from, $last->format('Y-m-d')]);
+            $seen = $marked;
+            while ($shift = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $day = $shift['fecha'];
+                $key = $shift['id'] . '|' . $day;
+                if (isset($seen[$key]) || !empty($holidays[$day]['no_laborable'])) continue;
+                $seen[$key] = true;
+                [$entry, $exit] = attendance_shift_times($shift['shift_name'], $shift['inicio'], $shift['fin']);
+                if (!$entry || !$exit) continue;
+                $finish = new DateTimeImmutable($day . ' ' . $exit);
+                if ($exit < $entry) $finish = $finish->modify('+1 day');
+                if ($finish >= $now) continue;
+                $department = (string)$shift['departamento'];
+                if ($department !== '') $departments[$department] = $department;
+                $allRows[] = [
+                    'fecha' => $day, 'entrada_fecha' => null, 'empleado' => trim($shift['emp_firstname'] . ' ' . $shift['emp_lastname']),
+                    'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: $entry,
+                    'estado' => 'Sin checadas', 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
+                    'entrada' => '—', 'salida' => '—', 'salida_comida' => '—', 'regreso_comida' => '—',
+                    'entrada_extra' => '—', 'salida_extra' => '—', 'tiempo_extra' => '—', 'comida' => '—',
+                    'has_meal' => false, 'has_overtime' => false, 'detalle_marcas' => [],
+                    'marcas_originales' => [], 'diagnostico' => ['Motivo' => 'Turno asignado concluido sin marcas vinculadas'],
+                ];
+            }
+        }
+    }
+
     $normalize = static function (string $value): string {
         $value = function_exists('mb_strtolower') ? mb_strtolower(trim($value), 'UTF-8') : strtolower(trim($value));
         if (class_exists('Normalizer')) {
@@ -212,6 +285,7 @@ SQL;
     $rows = [];
     foreach ($allRows as $r) {
         $keep = match ($filterStatus) {
+            'ausencia' => $r['estado'] === 'Sin checadas',
             'retardo' => $r['estado'] === 'Retardo',
             'a_tiempo' => $r['estado'] === 'A tiempo',
             'sin_horario' => $r['estado'] === 'Sin horario',
@@ -230,6 +304,9 @@ SQL;
         }
         $rows[] = $r;
     }
+    usort($rows, static fn(array $a, array $b): int =>
+        [$a['fecha'], $a['entrada_fecha'] ?? $a['fecha'] . ' ' . $a['salida'], $a['empleado'], $a['pin']]
+        <=> [$b['fecha'], $b['entrada_fecha'] ?? $b['fecha'] . ' ' . $b['salida'], $b['empleado'], $b['pin']]);
     natcasesort($departments);
 
     return ['rows' => $rows, 'departments' => $departments, 'grace_minutes' => $graceMinutes];

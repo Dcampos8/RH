@@ -67,6 +67,7 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   <label>Filtro / Estado
     <select name="estado">
       <option value="todos" <?=$filterStatus === 'todos' ? 'selected' : ''?>>Todos</option>
+      <option value="ausencia" <?=$filterStatus === 'ausencia' ? 'selected' : ''?>>Sin checadas</option>
       <option value="retardo" <?=$filterStatus === 'retardo' ? 'selected' : ''?>>Retardos</option>
       <option value="a_tiempo" <?=$filterStatus === 'a_tiempo' ? 'selected' : ''?>>A tiempo</option>
       <option value="extras" <?=$filterStatus === 'extras' ? 'selected' : ''?>>Con tiempo extra</option>
@@ -87,7 +88,9 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   </label>
   <button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
+  <button type="submit" formaction="export_att.php" name="modo" value="retardos">Excel de retardos</button>
   <button type="submit" formaction="export_att.php">Descargar resumen CSV</button>
+  <button class="button-secondary" type="submit" formaction="export_att.php" name="modo" value="ver">Ver checadas originales</button>
   <button type="submit" formaction="export_att.php" name="modo" value="marcas">Descargar todas las checadas</button>
 </form>
 <p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></section>
