@@ -23,7 +23,10 @@ if (has_permission('overtime_approve')) {
     $to = $monday->modify('+6 days')->format('Y-m-d');
     $add('Horas extras pendientes del periodo', 'horas_extras.php?' . http_build_query(['estado'=>'pending','desde'=>$from,'hasta'=>$to]),
         static function () use ($from, $to) {
-            $stmt = db()->prepare('SELECT COUNT(*) FROM H_EXTRAS.dbo.horas_extras WHERE rh_review_status IS NULL AND fecha BETWEEN ? AND ?');
+            $pdo = db();
+            $hasDeletion = (bool)$pdo->query("SELECT COL_LENGTH(N'H_EXTRAS.dbo.horas_extras', N'rh_deleted_at')")->fetchColumn();
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM H_EXTRAS.dbo.horas_extras WHERE rh_review_status IS NULL AND fecha BETWEEN ? AND ?'
+                . ($hasDeletion ? ' AND rh_deleted_at IS NULL' : ''));
             $stmt->execute([$from, $to]);
             return $stmt->fetchColumn();
         });

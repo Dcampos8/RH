@@ -28,13 +28,26 @@ function overtime_employee_columns(bool $qualified = false): array
     return [$id, $name];
 }
 
-function overtime_employees(int $departmentId): array
+function overtime_exceptions_ready(PDO $pdo): bool
+{
+    return (bool)$pdo->query("SELECT OBJECT_ID(N'dbo.rh_overtime_employee_exceptions', N'U')")->fetchColumn();
+}
+
+function overtime_exception_ids(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare('SELECT employee_id FROM dbo.rh_overtime_employee_exceptions WHERE user_id = ?');
+    $stmt->execute([$userId]);
+    return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function overtime_employees(int $departmentId, array $exceptions = []): array
 {
     [$id, $name] = overtime_employee_columns();
+    $extra = $exceptions ? ' OR ' . $id . ' IN (' . implode(', ', array_fill(0, count($exceptions), '?')) . ')' : '';
     $stmt = db_admp24()->prepare(
-        "SELECT $id, $name FROM dbo.cat_empleados WHERE id_departamento = ? AND estatus = 'A' ORDER BY 2, 1"
+        "SELECT $id, $name FROM dbo.cat_empleados WHERE estatus = 'A' AND (id_departamento = ?$extra) ORDER BY 2, 1"
     );
-    $stmt->execute([$departmentId]);
+    $stmt->execute([$departmentId, ...$exceptions]);
     return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 }
 

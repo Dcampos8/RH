@@ -53,6 +53,7 @@ function permission_catalog(): array
         'credentials_view' => 'Consultar licencias y aptos médicos',
         'calendar_view' => 'Consultar calendario laboral',
         'calendar_manage' => 'Administrar calendario laboral',
+        'overtime_delete' => 'Eliminar capturas de horas extras',
         'overtime_approve' => 'Aprobar o rechazar horas extras',
         'overtime_periods' => 'Programar semanas de captura',
         'interviews_view' => 'Consultar entrevistas y vacantes',

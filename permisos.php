@@ -32,6 +32,7 @@ $vacationsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions
 $credentialsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'credentials_view')")->fetchColumn();
 $calendarReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_view') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_manage') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn();
+$deleteReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_delete')")->fetchColumn();
 $approvalReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_approve')")->fetchColumn();
 $overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_review') IS NOT NULL
@@ -49,6 +50,20 @@ try {
     error_log($exception->getMessage());
 }
 $selectedId = (int)($_GET['usuario'] ?? $_POST['user_id'] ?? 0);
+
+$exceptionsReady = $overtimeReady && overtime_exceptions_ready($pdo);
+$exceptionOptions = null;
+$exceptionIds = [];
+if ($exceptionsReady && $selectedId > 0) {
+    $exceptionIds = overtime_exception_ids($pdo, $selectedId);
+    try {
+        [$employeeId, $employeeName] = overtime_employee_columns();
+        $exceptionOptions = db_admp24()->query("SELECT $employeeId AS id, $employeeName AS nombre, id_departamento
+            FROM dbo.cat_empleados WHERE estatus = 'A' ORDER BY nombre, id")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    } catch (Throwable $exception) {
+        error_log('[Excepciones de horas extras] ' . $exception->getMessage());
+    }
+}
 
 try {
     $users = $pdo->query("SELECT id, username FROM dbo.sys_user WHERE LOWER(username) <> N'admin' ORDER BY username")->fetchAll(PDO::FETCH_ASSOC);
@@ -133,10 +148,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 unset($values['vacations_view']);
             }
 
-            $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WHERE user_id = ?');
+            if (!$deleteReady) {
+                unset($values['overtime_delete']);
+            }
+
+            $saveExceptions = $exceptionOptions !== null && ($_POST['exceptions_present'] ?? '') === '1';
+            $requested = [];
+            if ($saveExceptions) {
+                $inputs = $_POST['overtime_exceptions'] ?? [];
+                if (!is_array($inputs) || count($inputs) > 100) {
+                    throw new InvalidArgumentException('Selecciona hasta 100 empleados de excepción.');
+                }
+                foreach ($inputs as $input) {
+                    $id = filter_var($input, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if ($id === false || (!isset($exceptionOptions[$id]) && !in_array($id, $exceptionIds, true))) {
+                        throw new InvalidArgumentException('Una excepción ya no está disponible. Recarga la cuenta.');
+                    }
+                    $requested[$id] = $id;
+                }
+            }
+            $pdo->beginTransaction();
+            $existing = $pdo->prepare('SELECT COUNT(*) FROM dbo.rh_user_permissions WITH (UPDLOCK, HOLDLOCK) WHERE user_id = ?');
             $existing->execute([$selectedId]);
             $fields = array_keys($values);
-            if ((int)$existing->fetchColumn() > 0) {
+            $hasPermissions = (int)$existing->fetchColumn() > 0;
+            $existing->closeCursor();
+            if ($hasPermissions) {
                 $setters = array_map(static fn($field) => '[' . $field . '] = ?', $fields);
                 $update = $pdo->prepare('UPDATE dbo.rh_user_permissions SET ' . implode(', ', $setters) . ', updated_by = ?, updated_at = SYSUTCDATETIME() WHERE user_id = ?');
                 $update->execute([...array_values($values), (int)$_SESSION['app_user_id'], $selectedId]);
@@ -146,10 +183,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 $insert = $pdo->prepare('INSERT INTO dbo.rh_user_permissions (' . $columns . ') VALUES (' . $placeholders . ')');
                 $insert->execute([$selectedId, ...array_values($values), (int)$_SESSION['app_user_id']]);
             }
+            if ($saveExceptions) {
+                $pdo->prepare('DELETE FROM dbo.rh_overtime_employee_exceptions WHERE user_id = ?')->execute([$selectedId]);
+                $insertException = $pdo->prepare('INSERT INTO dbo.rh_overtime_employee_exceptions (user_id, employee_id) VALUES (?, ?)');
+                foreach ($requested as $id) {
+                    $insertException->execute([$selectedId, $id]);
+                }
+            }
             audit_event('USER_PERMISSIONS_CHANGED', 'Se actualizaron permisos de ' . $targetUsername . '.', (int)$_SESSION['app_user_id']);
+            $pdo->commit();
             header('Location: settings.php?tab=permisos&usuario=' . $selectedId . '&guardado=1', true, 303);
             exit;
         } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
             $error = $exception instanceof InvalidArgumentException
                 ? $exception->getMessage()
                 : 'No se pudieron guardar los permisos. Ejecuta sql/user_permissions.sql y revisa permisos SQL. Detalle: ' . $exception->getMessage();
@@ -180,7 +226,7 @@ if ($selectedId > 0) {
 $branding = branding_settings($pdo);
 $groups = [
     ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'], null],
-    ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : []) : [], 'overtime.sql'],
+    ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : [], $deleteReady ? ['overtime_delete'] : []) : [], 'overtime.sql'],
     ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
     ['interviews', 'Entrevistas y vacantes', $interviewsReady ? ['interviews_view','interviews_manage'] : [], 'interviews.sql'],
     ['credentials', 'Licencias y aptos médicos', $credentialsReady ? ['credentials_view'] : [], 'credentials_permissions.sql'],
@@ -247,6 +293,25 @@ $dependencies = [
 <?php foreach ($departments as $id => $name): ?><option value="<?=h($id)?>" <?=(int)$id === $departmentId ? 'selected' : ''?>><?=h($name)?></option><?php endforeach; ?>
 </select></label>
 <?php else: ?><p class="hint">ADMP24 no está disponible. Se conservará el departamento guardado.</p><?php endif; ?>
+<?php if (!$exceptionsReady): ?>
+<p class="hint">Ejecuta sql/overtime_employee_exceptions.sql para configurar empleados de excepción.</p>
+<?php elseif ($exceptionOptions === null): ?>
+<p class="hint">No se pudo cargar el catálogo de empleados. Se conservarán las excepciones guardadas.</p>
+<?php else: ?>
+<div class="permission-department">
+<input type="hidden" name="exceptions_present" value="1">
+<label>Empleados de excepción
+<select name="overtime_exceptions[]" multiple size="8" aria-describedby="overtime-exception-help">
+<?php foreach ($exceptionOptions as $id => $option): ?>
+<option value="<?=h($id)?>" <?=in_array((int)$id, $exceptionIds, true) ? 'selected' : ''?>><?=h($option['nombre'])?> · <?=h($departments[$option['id_departamento']] ?? 'Sin departamento')?> · <?=h($id)?></option>
+<?php endforeach; ?>
+<?php foreach (array_diff($exceptionIds, array_keys($exceptionOptions)) as $id): ?>
+<option value="<?=h($id)?>" selected>ID <?=h($id)?> · Inactivo o fuera del catálogo</option>
+<?php endforeach; ?>
+</select></label>
+<small class="hint" id="overtime-exception-help">Usa Ctrl para seleccionar o quitar empleados. La captura sigue el periodo del departamento asignado a la cuenta.</small>
+</div>
+<?php endif; ?>
 <?php endif; ?>
 </div>
 </details>

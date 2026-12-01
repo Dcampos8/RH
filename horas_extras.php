@@ -18,8 +18,9 @@ if (!$canCapture && !$canReview && !$canSchedule) {
 }
 
 $pdo = db();
-$reasonReady = false;
+$reasonReady = $deleteReady = false;
 try {
+    $deleteReady = (bool)$pdo->query("SELECT COL_LENGTH(N'H_EXTRAS.dbo.horas_extras', N'rh_deleted_at')")->fetchColumn();
     $reasonReady = (bool)$pdo->query("SELECT COL_LENGTH(N'H_EXTRAS.dbo.horas_extras', N'rh_review_reason')")->fetchColumn();
 } catch (Throwable $exception) {
     error_log('[Horas extras] ' . $exception->getMessage());
@@ -59,12 +60,27 @@ if ($canCapture) {
         $departmentId = (int)$stmt->fetchColumn();
         $department = $departmentId ? ($departments[$departmentId] ?? null) : null;
         if ($department !== null) {
-            $employees = overtime_employees($departmentId);
+            $exceptions = overtime_exceptions_ready($pdo) ? overtime_exception_ids($pdo, $userId) : [];
+            $employees = overtime_employees($departmentId, $exceptions);
         }
     } catch (Throwable $exception) {
         error_log($exception->getMessage());
         $errors[] = 'No se pudo cargar el catálogo de empleados de ADMP24.';
     }
+}
+
+$activeSql = $deleteReady ? ' AND rh_deleted_at IS NULL' : '';
+$canDelete = $deleteReady && has_permission('overtime_delete') && ($canReview || ($canCapture && $department !== null));
+$scopeSql = '';
+$scopeArgs = [];
+if (!$canReview && $department !== null) {
+    $scopeSql = ' AND (
+                (rh_department_id = ? AND rh_recorded_by = ?)
+                OR (rh_department_id IS NULL AND rh_recorded_by IS NULL
+                    AND LTRIM(RTRIM(area)) COLLATE Latin1_General_100_CI_AI = ?
+                    AND LTRIM(RTRIM(usuario_registro)) COLLATE Latin1_General_100_CI_AS = ?)
+            )';
+    $scopeArgs = [$departmentId, $userId, trim($department), trim($username)];
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -77,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $employeeId = (int)($_POST['employee_id'] ?? 0);
             $name = trim((string)($employees[$employeeId] ?? ''));
             if ($department === null || $name === '') {
-                throw new InvalidArgumentException('Selecciona un empleado del departamento asignado.');
+                throw new InvalidArgumentException('Selecciona un empleado habilitado para esta cuenta.');
             }
             $date = overtime_date((string)($_POST['date'] ?? ''))->format('Y-m-d');
             $duration = (string)($_POST['duration'] ?? '');
@@ -108,6 +124,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$date, number_format($hours, 2, '.', ''), $reason, $department, $username,
                 (new DateTimeImmutable())->format('Y-m-d H:i:s'), $name, $amount, $departmentId, $employeeId, $userId]);
             $pdo->commit();
+        } elseif ($action === 'delete' && $canDelete) {
+            $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false) throw new InvalidArgumentException('Selecciona una captura válida.');
+            $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.horas_extras SET rh_deleted_at = SYSUTCDATETIME(), rh_deleted_by = ?
+                WHERE id = ?' . $activeSql . $scopeSql);
+            $stmt->execute([$userId, $id, ...$scopeArgs]);
+            if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('La captura ya no está disponible.');
         } elseif ($action === 'review' && $canApprove && $canReview && $reasonReady) {
             $status = $_POST['status'] ?? '';
             if (!in_array($status, ['approved', 'rejected'], true)) {
@@ -122,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->beginTransaction();
             $stmt = $pdo->prepare("UPDATE H_EXTRAS.dbo.horas_extras
                 SET rh_review_status = ?, rh_reviewed_by = ?, rh_reviewed_at = SYSUTCDATETIME(), rh_review_reason = ?
-                WHERE rh_review_status IS NULL AND id IN ($placeholders)");
+                WHERE rh_review_status IS NULL AND id IN ($placeholders)" . $activeSql);
             $stmt->execute([$status, $userId, $status === 'rejected' ? $reason : null, ...$ids]);
             if ($stmt->rowCount() !== count($ids)) {
                 throw new InvalidArgumentException('Algún registro cambió. Recarga la lista antes de volver a revisar.');
@@ -157,7 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit('No tienes permiso para esta acción.');
         }
         $query = ['guardado' => 1];
-        if ($action === 'review') {
+        if (in_array($action, ['review', 'delete'], true)) {
             $query += ['desde' => $reviewFrom, 'hasta' => $reviewTo, 'departamento' => $departmentFilter, 'estado' => $statusFilter];
         }
         header('Location: horas_extras.php?' . http_build_query($query), true, 303);
@@ -200,15 +223,8 @@ try {
         $sql = 'SELECT id, id_empleado, rh_admp_employee_id, rh_department_id, CONVERT(char(10), fecha, 23) AS fecha, nombre_empleado, area, horas, motivo, monto, usuario_registro, rh_review_status, ' . ($reasonReady ? 'rh_review_reason' : 'NULL AS rh_review_reason') . '
             FROM H_EXTRAS.dbo.horas_extras WHERE fecha BETWEEN ? AND ?';
         $args = [$from->format('Y-m-d'), $to->format('Y-m-d')];
-        if (!$canReview) {
-            $sql .= ' AND (
-                (rh_department_id = ? AND rh_recorded_by = ?)
-                OR (rh_department_id IS NULL AND rh_recorded_by IS NULL
-                    AND LTRIM(RTRIM(area)) COLLATE Latin1_General_100_CI_AI = ?
-                    AND LTRIM(RTRIM(usuario_registro)) COLLATE Latin1_General_100_CI_AS = ?)
-            )';
-            array_push($args, $departmentId, $userId, trim($department), trim($username));
-        }
+        $sql .= $activeSql . $scopeSql;
+        $args = [...$args, ...$scopeArgs];
         if ($canReview && $departmentFilter !== '') {
             $sql .= ' AND area LIKE ?';
             $args[] = '%' . $departmentFilter . '%';
@@ -281,7 +297,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <form method="post" class="filters">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="capture">
-<label>Empleado de <?=h($department)?><select name="employee_id" required><option value="">Selecciona un empleado</option>
+<label>Empleado<select name="employee_id" required><option value="">Selecciona un empleado</option>
 <?php foreach ($employees as $id => $name): ?>
 <option value="<?=h($id)?>"><?=h($name)?> · <?=h($id)?></option>
 <?php endforeach; ?>
@@ -372,7 +388,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </form>
 <?php endif; ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><th>Estado</th><?php if ($canDelete): ?><th>Acciones</th><?php endif; ?><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
@@ -380,6 +396,12 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
 <td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td>
+<?php if ($canDelete): ?><td>
+<form method="post" onsubmit="return confirm('¿Eliminar esta captura de horas extras?')">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="id" value="<?=h($row['id'])?>">
+<button name="action" value="delete">Eliminar</button>
+</form></td><?php endif; ?>
 <?php if ($canApprove && $canReview && $reasonReady): ?><td>
 <?php if ($row['rh_review_status'] === null): ?>
 <input type="checkbox" form="overtime-review" name="ids[]" value="<?=h($row['id'])?>" aria-label="Seleccionar registro <?=h($row['id'])?>">
