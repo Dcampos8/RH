@@ -108,6 +108,8 @@ function current_user_permissions(): array
 function has_permission(string $permission): bool
 {
     if (!array_key_exists($permission, permission_catalog())) return false;
+    $installed = portal_database_config()['installed_permissions'] ?? null;
+    if ($installed !== null && !in_array($permission, $installed, true)) return false;
     if ($permission === 'overtime_approve' && is_admin_user()) return false;
     if (is_admin_user()) return true;
     return current_user_permissions()[$permission] ?? false;

@@ -110,3 +110,11 @@ Ejecuta `sql/vacations_permissions.sql` en CHECADOR y `sql/vacations_admp24.sql`
 Abre **Vacaciones → Personal activo** y elige un colaborador. Captura el saldo inicial, crea solicitudes y autorízalas desde su ficha. El portal usa P (pendiente), A (autorizada) y C (cancelada) en solicitudes nuevas. El tipo se asigna según los días de goce y pago: GOCE, PAGO o MIXTO. La autorización reserva los días del saldo y registra un pago solo si se confirma su importe y fecha. Marcar el goce no vuelve a descontar días. El reporte de programación admite un rango Desde/Hasta y muestra los días de goce de las solicitudes mixtas.
 
 Los saldos y movimientos anteriores del portal en CHECADOR no se migran automáticamente. Se conservan para consulta en `vacaciones_saldos.php`.
+
+## Instalación desde cero
+
+En una copia nueva del portal sin `config.php`, define `RH_SETUP_KEY` con una clave aleatoria de al menos 24 caracteres en el entorno del servidor web. Abre `instalar.php` por HTTPS o desde localhost. El asistente primero pide la instancia, luego deja elegir los módulos y al final solicita las credenciales SQL y la contraseña inicial de admin (12 a 72 bytes). Requiere `pdo_sqlsrv`, una instancia con certificado TLS de confianza y un usuario SQL con permiso para crear las bases. Retira `RH_SETUP_KEY` al concluir.
+
+Se crea CHECADOR para cuentas y configuración, más ADMP24 y H_EXTRAS solo cuando los módulos elegidos los requieren. Los nombres de destino deben estar libres. El instalador usa tablas vacías adaptadas al portal y crea únicamente la cuenta inicial y los ajustes necesarios. Al terminar escribe `config.php` sin reemplazar un archivo existente. Protege ese archivo con los permisos del sistema operativo.
+
+La sincronización automática queda desactivada hasta configurar el reloj. La tarea de Windows conserva su configuración independiente. Si SQL Server falla después de crear las bases, el instalador revierte la transacción de tablas. Las bases creadas pueden quedar vacías porque CREATE DATABASE se ejecuta fuera de esa transacción.

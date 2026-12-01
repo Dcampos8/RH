@@ -2,6 +2,13 @@
 declare(strict_types=1);
 require_once __DIR__ . '/table_links.php';
 
+function portal_database_config(): array
+{
+    static $config;
+    $path = __DIR__ . '/config.php';
+    return $config ??= require is_file($path) ? $path : __DIR__ . '/config.example.php';
+}
+
 function db(): PDO
 {
     static $pdo = null;
@@ -9,8 +16,7 @@ function db(): PDO
     if (!extension_loaded('pdo_sqlsrv')) {
         throw new RuntimeException('Falta habilitar PDO_SQLSRV en PHP.');
     }
-    $configPath = __DIR__ . '/config.php';
-    $config = require is_file($configPath) ? $configPath : __DIR__ . '/config.example.php';
+    $config = portal_database_config();
     $pdo = new PortalTablePDO($config['dsn'], $config['user'], $config['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::SQLSRV_ATTR_ENCODING => PDO::SQLSRV_ENCODING_UTF8,
@@ -25,8 +31,7 @@ function db_admp24(): PDO
     if (!extension_loaded('pdo_sqlsrv')) {
         throw new RuntimeException('Falta habilitar PDO_SQLSRV en PHP.');
     }
-    $configPath = __DIR__ . '/config.php';
-    $config = require is_file($configPath) ? $configPath : __DIR__ . '/config.example.php';
+    $config = portal_database_config();
     $dsn = getenv('ADMP24_DSN') ?: ($config['dsn_admp24'] ?? '');
     if ($dsn === '') {
         $dsn = preg_replace_callback('/(^|;)Database\s*=\s*[^;]*/i', static fn(array $match): string => $match[1] . 'Database=ADMP24', (string)$config['dsn'], 1, $replacements);

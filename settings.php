@@ -14,6 +14,12 @@ if ($tab === 'permisos') {
     return;
 }
 require_permission('settings_manage');
+$installed = portal_database_config()['installed_permissions'] ?? null;
+if ($installed !== null && !in_array('checador_module_view', $installed, true)
+    && (in_array($tab, ['sincronizacion','retardos'], true) || in_array($_POST['action'] ?? '', ['sync','grace'], true))) {
+    http_response_code(404);
+    exit('Checador no está instalado.');
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $tab = match ($_POST['action'] ?? '') {
         'branding' => 'marca',

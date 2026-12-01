@@ -79,6 +79,10 @@ function portal_icon(string $name): string
 function render_settings_tabs(string $activeTab): void
 {
     $tabs = ['marca' => 'Marca del portal', 'sincronizacion' => 'Sincronización', 'retardos' => 'Retardos'];
+    $installed = portal_database_config()['installed_permissions'] ?? null;
+    if ($installed !== null && !in_array('checador_module_view', $installed, true)) {
+        unset($tabs['sincronizacion'], $tabs['retardos']);
+    }
     if (is_admin_user()) {
         $tabs['permisos'] = 'Permisos';
         $tabs['tablas'] = 'Tablas';

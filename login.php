@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/auth.php';
+if (!is_file(__DIR__ . '/config.php') && strlen(getenv('RH_SETUP_KEY') ?: '') >= 24) {
+    header('Location: instalar.php', true, 303);
+    exit;
+}
 require_once __DIR__ . '/branding.php';
 $branding = branding_settings();
 
