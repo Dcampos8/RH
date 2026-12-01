@@ -178,88 +178,145 @@ if ($selectedId > 0) {
     }
 }
 $branding = branding_settings($pdo);
+$groups = [
+    ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'], null],
+    ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : []) : [], 'overtime.sql'],
+    ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
+    ['interviews', 'Entrevistas y vacantes', $interviewsReady ? ['interviews_view','interviews_manage'] : [], 'interviews.sql'],
+    ['credentials', 'Licencias y aptos médicos', $credentialsReady ? ['credentials_view'] : [], 'credentials_permissions.sql'],
+    ['seniority', 'Antigüedad del personal', $seniorityReady ? ['seniority_view'] : [], 'seniority_permissions.sql'],
+    ['anniversaries', 'Cumpleaños y aniversarios', $anniversariesReady ? ['anniversaries_view'] : [], 'anniversaries_permissions.sql'],
+    ['calendar', 'Calendario laboral', $calendarReady ? ['calendar_view','calendar_manage'] : [], 'portal_improvements.sql'],
+    ['legal', 'Notificaciones legales', ['legal_notifications_view','legal_notifications_manage'], null],
+    ['settings', 'Configuración y cuentas', ['settings_manage','platform_users_manage'], null],
+];
+$dependencies = [
+    'employee_create'=>'employee_view', 'schedule_manage'=>'schedule_view',
+    'legal_notifications_manage'=>'legal_notifications_view', 'interviews_manage'=>'interviews_view',
+    'calendar_manage'=>'calendar_view', 'vacations_manage'=>'vacations_view', 'overtime_approve'=>'overtime_review',
+];
 ?>
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Permisos · Configuración</title><link rel="stylesheet" href="assets/app.css"><style>.permission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.permission-option{display:flex;align-items:flex-start;gap:11px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}.permission-option input{min-height:auto;margin-top:4px;accent-color:var(--brand)}.permission-option strong{display:block;color:var(--ink);font-size:14px}.permission-option small{display:block;margin-top:4px;color:var(--muted);font-weight:400}.permission-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}.permission-groups h2{font-size:16px}</style><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main><div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('settings'); ?><h1>Configuración</h1><?php render_settings_tabs('permisos'); ?>
-<?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?><?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
-<section class="card"><form method="get" action="settings.php"><input type="hidden" name="tab" value="permisos"><label>Cuenta<select name="usuario" required><option value="">Selecciona un usuario</option><?php foreach ($users as $user): ?><option value="<?=h($user['id'])?>" <?=$selectedId === (int)$user['id'] ? 'selected' : ''?>><?=h($user['username'])?></option><?php endforeach; ?></select></label><button>Editar permisos</button></form></section>
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Permisos · Configuración</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/permissions.css">
+<link rel="icon" href="favicon.php" sizes="any"></head>
+<body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
+<div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
+<?php render_module_tabs('settings'); ?><h1>Configuración</h1><?php render_settings_tabs('permisos'); ?>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php if ($notice): ?><p class="ok" role="status"><?=h($notice)?></p><?php endif; ?>
+<div class="permission-layout">
+<aside class="permission-account card" aria-label="Cuentas">
+<h2>Cuentas</h2>
+<label>Buscar cuenta<input id="permission-account-search" type="search" placeholder="Nombre de usuario" autocomplete="off"></label>
+<ul id="permission-account-list">
+<?php foreach ($users as $user): ?>
+<li><a href="settings.php?tab=permisos&amp;usuario=<?=h($user['id'])?>" <?=$selectedId === (int)$user['id'] ? 'aria-current="page"' : ''?>><?=h($user['username'])?></a></li>
+<?php endforeach; ?>
+</ul>
+<p id="permission-account-empty" class="hint" <?=$users ? 'hidden' : ''?>>No hay cuentas que coincidan.</p>
+</aside>
 <?php if ($selectedUser): ?>
+<form method="post" id="permission-editor" action="settings.php?tab=permisos">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="user_id" value="<?=h($selectedId)?>">
+<header class="permission-heading card">
+<div><h2>Permisos de <?=h($selectedUser['username'])?></h2>
 <?php if (!empty($permissionUpdate['updated_at'])): ?><p class="hint">Último cambio <?=h(format_utc_local($permissionUpdate['updated_at']))?> · Cuenta #<?=h($permissionUpdate['updated_by'] ?? '—')?></p><?php endif; ?>
-<label>Plantilla de permisos<select id="permission-preset"><option value="">Selecciona una plantilla</option><option value="rh">Recursos Humanos</option><option value="captura">Capturista de horas extras</option><option value="consulta">Consulta</option></select></label>
-<form method="post" id="permission-editor" action="settings.php?tab=permisos"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="user_id" value="<?=h($selectedId)?>"><div class="permission-groups"><section class="card"><h2>Módulo Checador</h2><div class="permission-grid"><?php foreach (['checador_module_view', 'report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small><?php if ($key === 'employee_create'): ?>También habilita la vista de empleados.<?php elseif ($key === 'schedule_manage'): ?>También habilita la vista de horarios.<?php else: ?>Define si verá el módulo completo o la sección correspondiente.<?php endif; ?></small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Configuración y usuarios de plataforma</h2><div class="permission-grid">
-<?php foreach (['settings_manage', 'platform_users_manage'] as $key): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
-<?php endforeach; ?>
-</div></section><section class="card"><h2>Módulo Notificaciones legales</h2><div class="permission-grid"><?php foreach (['legal_notifications_view', 'legal_notifications_manage'] as $key): ?><label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><span><strong><?=h($catalog[$key])?></strong><small>Da acceso a la consulta; la casilla de administración permite capturar, editar y eliminar.</small></span></label><?php endforeach; ?></div></section><section class="card"><h2>Cumpleaños y aniversarios</h2>
-<?php if ($anniversariesReady): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[anniversaries_view]" value="1" <?=$permissions['anniversaries_view'] ? 'checked' : ''?>><strong><?=h($catalog['anniversaries_view'])?></strong></label>
-<?php else: ?><p class="hint">Ejecuta sql/anniversaries_permissions.sql para habilitar este permiso.</p><?php endif; ?>
-</section><section class="card"><h2>Antigüedad del personal</h2>
-<?php if ($seniorityReady): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[seniority_view]" value="1" <?=$permissions['seniority_view'] ? 'checked' : ''?>><strong><?=h($catalog['seniority_view'])?></strong></label>
-<?php else: ?><p class="hint">Ejecuta sql/seniority_permissions.sql para habilitar este permiso.</p><?php endif; ?>
-</section><section class="card"><h2>Entrevistas y vacantes</h2>
-<?php if ($interviewsReady): ?>
-<div class="permission-grid">
-<?php foreach (['interviews_view', 'interviews_manage'] as $key): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
-<?php endforeach; ?>
 </div>
-<?php else: ?><p class="hint">Ejecuta sql/interviews.sql para habilitar estos permisos.</p><?php endif; ?>
-</section><section class="card"><h2>Vacaciones</h2>
-<?php if ($vacationsReady): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[vacations_view]" value="1" <?=$permissions['vacations_view'] ? 'checked' : ''?>><?=h($catalog['vacations_view'])?></label>
-<?php if ($vacationsManageReady): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[vacations_manage]" value="1" <?=$permissions['vacations_manage'] ? 'checked' : ''?>><?=h($catalog['vacations_manage'])?></label>
-<?php endif; ?>
-<?php else: ?><p>Ejecuta sql/vacations_permissions.sql para habilitar el permiso.</p><?php endif; ?>
-</section><section class="card"><h2>Licencias y aptos médicos</h2>
-<?php if ($credentialsReady): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[credentials_view]" value="1" <?=$permissions['credentials_view'] ? 'checked' : ''?>><?=h($catalog['credentials_view'])?></label>
-<?php else: ?><p>Ejecuta sql/credentials_permissions.sql para habilitar el permiso.</p><?php endif; ?>
-</section><section class="card"><h2>Calendario laboral</h2>
-<?php if ($calendarReady): ?>
-<?php foreach (['calendar_view','calendar_manage'] as $key): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><?=h($catalog[$key])?></label>
+<div class="permission-tools">
+<label>Plantilla<select id="permission-preset"><option value="">Selecciona una plantilla</option><option value="rh">Recursos Humanos</option><option value="captura">Capturista de horas extras</option><option value="consulta">Consulta</option></select></label>
+<button type="button" id="permission-apply" class="button-secondary" disabled>Aplicar plantilla</button>
+</div>
+</header>
+<div class="permission-module-list">
+<?php foreach ($groups as [$icon,$title,$keys,$migration]): ?>
+<?php $enabled = count(array_filter($keys, static fn(string $key): bool => $permissions[$key])); ?>
+<details class="permission-module" <?=($enabled > 0 || $icon === 'checador') ? 'open' : ''?>>
+<summary><?=portal_icon($icon)?><span><?=h($title)?></span><small data-permission-count><?=h($keys ? $enabled . ' / ' . count($keys) : 'Requiere migración')?></small></summary>
+<div class="permission-options">
+<?php if (!$keys): ?><p class="hint">Ejecuta <?=h('sql/' . $migration)?> para habilitar estos permisos.</p><?php endif; ?>
+<?php foreach ($keys as $key): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>>
+<span><?=h($catalog[$key])?><?php if (isset($dependencies[$key])): ?><small>Incluye el permiso de consulta correspondiente.</small><?php endif; ?></span>
+</label>
 <?php endforeach; ?>
-<?php else: ?><p>Ejecuta sql/portal_improvements.sql para habilitar el calendario.</p><?php endif; ?>
-</section><section class="card"><h2>Módulo Horas extras</h2>
-<?php if ($overtimeReady): ?><div class="permission-grid">
-<?php foreach (array_merge(['overtime_capture', 'overtime_review', 'overtime_periods'], $approvalReady ? ['overtime_approve'] : []) as $key): ?>
-<label class="permission-option"><input type="checkbox" name="permissions[<?=h($key)?>]" value="1" <?=$permissions[$key] ? 'checked' : ''?>><strong><?=h($catalog[$key])?></strong></label>
-<?php endforeach; ?>
+<?php if ($icon === 'overtime' && $overtimeReady): ?>
 <?php if ($departmentsLoaded): ?>
-<label>Departamento para captura<select name="overtime_department_id"><option value="0">Sin asignar</option>
-<?php foreach ($departments as $id => $name): ?><option value="<?=h($id)?>" <?=$id === $departmentId ? 'selected' : ''?>><?=h($name)?></option><?php endforeach; ?>
+<label class="permission-department">Departamento para captura<select name="overtime_department_id"><option value="0">Sin asignar</option>
+<?php foreach ($departments as $id => $name): ?><option value="<?=h($id)?>" <?=(int)$id === $departmentId ? 'selected' : ''?>><?=h($name)?></option><?php endforeach; ?>
 </select></label>
 <?php else: ?><p class="hint">ADMP24 no está disponible. Se conservará el departamento guardado.</p><?php endif; ?>
-</div><?php else: ?><p class="hint">Ejecuta sql/overtime.sql para habilitar estos permisos.</p><?php endif; ?>
-</section></div><section class="card"><button>Guardar permisos de <?=h($selectedUser['username'])?></button><p class="hint">Habilita primero el acceso al módulo y después selecciona qué secciones puede usar. El acceso para administrar Notificaciones legales también incluye consulta. La aprobación de horas extras se activa por separado en cuentas asignables.</p></section></form><?php endif; ?>
+<?php endif; ?>
+</div>
+</details>
+<?php endforeach; ?>
+</div>
+<footer class="permission-save"><span id="permission-status" aria-live="polite">Revisa los permisos antes de guardar.</span><button type="submit">Guardar permisos</button></footer>
+</form>
+<?php else: ?>
+<section class="permission-empty card"><h2>Selecciona una cuenta</h2><p>Elige una cuenta para consultar o editar sus permisos.</p></section>
+<?php endif; ?>
+</div>
 </main><script>
-const preset = document.getElementById('permission-preset');
-if (preset) {
-  const templates = {
-    rh: ['checador_module_view','report_view','employee_view','overtime_review','interviews_view','interviews_manage','anniversaries_view','seniority_view','calendar_view'],
-    captura: ['overtime_capture'],
-    consulta: ['checador_module_view','report_view','employee_view','anniversaries_view','seniority_view','calendar_view']
-  };
-  preset.addEventListener('change', () => {
-    if (!templates[preset.value]) return;
-    const fields = document.querySelectorAll('#permission-editor input[type="checkbox"]');
-    for (const field of fields) {
-      field.checked = templates[preset.value].includes(field.name.slice(12, -1));
-    }
-    document.querySelector('#permission-editor [name="permissions[checador_module_view]"]').dispatchEvent(new Event('change'));
-  });
+const accountSearch = document.getElementById('permission-account-search');
+const accounts = [...document.querySelectorAll('#permission-account-list li')];
+accountSearch.addEventListener('input', () => {
+    const term = accountSearch.value.trim().toLocaleLowerCase('es');
+    accounts.forEach(item => { item.hidden = !item.textContent.trim().toLocaleLowerCase('es').includes(term); });
+    document.getElementById('permission-account-empty').hidden = accounts.some(item => !item.hidden);
+});
+const editor = document.getElementById('permission-editor');
+if (editor) {
+    const preset = document.getElementById('permission-preset');
+    const apply = document.getElementById('permission-apply');
+    const status = document.getElementById('permission-status');
+    const controls = new Map([...editor.querySelectorAll('input[type="checkbox"]')]
+        .map(field => [field.name.slice(12, -1), field]));
+    const dependencies = <?=json_encode($dependencies, JSON_THROW_ON_ERROR)?>;
+    const checador = ['report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'];
+    const templates = {
+        rh: ['checador_module_view','report_view','employee_view','overtime_review','interviews_view','interviews_manage','anniversaries_view','seniority_view','calendar_view'],
+        captura: ['overtime_capture'],
+        consulta: ['checador_module_view','report_view','employee_view','anniversaries_view','seniority_view','calendar_view']
+    };
+    const sync = () => {
+        for (const key of checador) controls.get(key).disabled = !controls.get('checador_module_view').checked;
+        for (const [manage, view] of Object.entries(dependencies)) {
+            if (controls.get(manage)?.checked && !controls.get(manage).disabled && controls.has(view)) {
+                controls.get(view).checked = true;
+            }
+        }
+        for (const section of editor.querySelectorAll('.permission-module')) {
+            const fields = [...section.querySelectorAll('input[type="checkbox"]')];
+            if (fields.length) section.querySelector('[data-permission-count]').textContent =
+                fields.filter(field => field.checked && !field.disabled).length + ' / ' + fields.length;
+        }
+    };
+    sync();
+    const initial = new URLSearchParams(new FormData(editor)).toString();
+    const changed = () => initial !== new URLSearchParams(new FormData(editor)).toString();
+    const refresh = () => {
+        sync();
+        status.textContent = !changed()
+            ? 'Sin cambios pendientes' : 'Cambios sin guardar';
+    };
+    refresh();
+    editor.addEventListener('change', refresh);
+    document.getElementById('permission-account-list').addEventListener('click', event => {
+        if (event.target.closest('a') && changed() && !window.confirm('Hay cambios sin guardar. ¿Cambiar de cuenta?')) {
+            event.preventDefault();
+        }
+    });
+    preset.addEventListener('change', () => { apply.disabled = !Object.hasOwn(templates, preset.value); });
+    apply.addEventListener('click', () => {
+        const template = templates[preset.value];
+        if (!template) return;
+        for (const [key, field] of controls) field.checked = template.includes(key);
+        refresh();
+        for (const section of editor.querySelectorAll('.permission-module')) {
+            if (section.querySelector('input:checked:not(:disabled)')) section.open = true;
+        }
+    });
 }
-const checadorModule = document.querySelector('[name="permissions[checador_module_view]"]');
-if (checadorModule) {
-  const checadorKeys = ['report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'];
-  const checadorControls = checadorKeys.map(key => document.querySelector('[name="permissions[' + key + ']"]')).filter(Boolean);
-  const updateChecadorControls = () => { for (const control of checadorControls) { control.disabled = !checadorModule.checked; if (!checadorModule.checked) control.checked = false; } };
-  checadorModule.addEventListener('change', updateChecadorControls);
-  updateChecadorControls();
-}
-const legalManage = document.querySelector('[name="permissions[legal_notifications_manage]"]');
-const legalView = document.querySelector('[name="permissions[legal_notifications_view]"]');
-if (legalManage && legalView) legalManage.addEventListener('change', () => { if (legalManage.checked) legalView.checked = true; });
 </script></body></html>
