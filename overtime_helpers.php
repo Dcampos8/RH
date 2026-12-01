@@ -38,6 +38,37 @@ function overtime_employees(int $departmentId): array
     return $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 }
 
+function overtime_report_employee_ids(PDO $catalog, array $rows): array
+{
+    $normalize = static fn(string $value): string =>
+        mb_strtoupper(preg_replace('/\s+/u', ' ', trim($value)) ?? trim($value), 'UTF-8');
+    [$id, $name] = overtime_employee_columns(true);
+    $stmt = $catalog->query("SELECT $id AS employee_id, $name AS employee_name,
+        e.id_departamento, d.departamento
+        FROM dbo.cat_empleados e
+        LEFT JOIN dbo.cat_departamentos d ON d.id_departamento = e.id_departamento");
+    $names = $byDepartment = [];
+    while ($employee = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $name = $normalize((string)$employee['employee_name']);
+        if ($name === '' || $employee['employee_id'] === null) continue;
+        $employeeId = $employee['employee_id'];
+        $names[$name][$employeeId] = $employeeId;
+        $byDepartment[$name]['id:' . $employee['id_departamento']][$employeeId] = $employeeId;
+        $byDepartment[$name]['area:' . $normalize((string)$employee['departamento'])][$employeeId] = $employeeId;
+    }
+    foreach ($rows as &$row) {
+        $name = $normalize((string)$row['nombre_empleado']);
+        $matches = $names[$name] ?? [];
+        if (count($matches) > 1) {
+            $department = isset($row['rh_department_id']) ? 'id:' . $row['rh_department_id'] : 'area:' . $normalize((string)$row['area']);
+            $matches = $byDepartment[$name][$department] ?? [];
+        }
+        $row['report_employee_id'] = count($matches) === 1 ? reset($matches) : null;
+    }
+    unset($row);
+    return $rows;
+}
+
 function overtime_date(string $input): DateTimeImmutable
 {
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input);

@@ -223,6 +223,14 @@ try {
         $stmt->execute($args);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $historyLoaded = true;
+        if ($rows) {
+            try {
+                $rows = overtime_report_employee_ids(db_admp24(), $rows);
+            } catch (Throwable $exception) {
+                error_log('[Horas extras] IDs de ADMP24: ' . $exception->getMessage());
+                $errors[] = 'No se pudieron obtener los IDs de empleado desde ADMP24.';
+            }
+        }
     }
 } catch (InvalidArgumentException $exception) {
     $errors[] = $exception->getMessage();
@@ -368,8 +376,8 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
-<?php foreach (['fecha', 'id_empleado', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
-<td><?=h(($key === 'id_empleado' ? ($row['id_empleado'] ?? $row['rh_admp_employee_id']) : $row[$key]) ?? '—')?></td>
+<?php foreach (['fecha', 'report_employee_id', 'nombre_empleado', 'area', 'horas', 'motivo', 'monto', 'usuario_registro'] as $key): ?>
+<td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
 <td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td>
 <?php if ($canApprove && $canReview && $reasonReady): ?><td>

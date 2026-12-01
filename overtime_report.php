@@ -61,10 +61,10 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
         $start = overtime_week_start($date, $weekday);
         $week = $start->format('Y-m-d');
         $day = ((int)$date->format('N') - $weekday + 7) % 7 + 1;
-        $employee = ($row['rh_admp_employee_id'] ?? $row['id_empleado'] ?? '') . '|' . $row['nombre_empleado'];
+        $employee = ($row['report_employee_id'] ?? $row['rh_admp_employee_id'] ?? $row['id_empleado'] ?? '') . '|' . $row['nombre_empleado'];
         $people = &$groups[$week][$area];
         $people[$employee]['name'] = (string)$row['nombre_empleado'];
-        $people[$employee]['id'] = $row['id_empleado'] ?? $row['rh_admp_employee_id'] ?? null;
+        $people[$employee]['id'] = $row['report_employee_id'] ?? null;
         $people[$employee]['days'][$day][] = $row;
         unset($people);
     }
