@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Sends one workbook with a worksheet for each named table. */
-function download_staff_xlsx(string $filename, array $tables, bool $attendanceFormat = false): never
+function download_staff_xlsx(string $filename, array $tables, bool $attendanceFormat = false, ?string $firstSheetTitle = null): never
 {
     if (!class_exists(ZipArchive::class) || !class_exists(DOMDocument::class)) {
         throw new RuntimeException('La descarga requiere las extensiones zip y dom en PHP.');
@@ -27,7 +27,7 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
             . '<Default Extension="xml" ContentType="application/xml"/>'
             . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>';
         $relationships = '';
-        if ($attendanceFormat) {
+        if ($attendanceFormat || $firstSheetTitle !== null) {
             $relationships .= '<Relationship Id="rIdStyles" Type="' . $rel . '/styles" Target="styles.xml"/>';
             $types .= '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
             $zip->addFromString('xl/styles.xml', '<styleSheet xmlns="' . $ns . '">
@@ -60,16 +60,21 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
                 $col = $cols->appendChild($xml->createElementNS($ns, 'col'));
                 $col->setAttribute('min', (string)($column + 1));
                 $col->setAttribute('max', (string)($column + 1));
-                $col->setAttribute('width', $attendanceFormat ? (string)[31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58][$column] : (in_array($label, ['Empleado', 'Departamento'], true) ? '38' : '19'));
+                $col->setAttribute('width', $attendanceFormat ? (string)[31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58][$column] : (in_array($label, ['Empleado', 'Nombre del colaborador', 'Departamento'], true) ? '38' : ($firstSheetTitle !== null ? '22' : '19')));
                 $col->setAttribute('customWidth', '1');
             }
             $data = $worksheet->appendChild($xml->createElementNS($ns, 'sheetData'));
+            $hasTitle = $index === 1 && $firstSheetTitle !== null;
+            if ($hasTitle) {
+                array_unshift($rows, [$firstSheetTitle]);
+            }
             foreach ($rows as $rowIndex => $row) {
                 $line = $data->appendChild($xml->createElementNS($ns, 'row'));
                 foreach ($row as $column => $value) {
                     $cell = $line->appendChild($xml->createElementNS($ns, 'c'));
-                    if ($attendanceFormat) {
-                        $cell->setAttribute('s', $rowIndex === 0 ? '1' : ($column === 12 ? '3' : '2'));
+                    if ($attendanceFormat || $firstSheetTitle !== null) {
+                        $header = $rowIndex <= (int)$hasTitle;
+                        $cell->setAttribute('s', $header ? '1' : ($attendanceFormat && $column === 12 ? '3' : '2'));
                     }
                     if (is_int($value)) {
                         $cell->appendChild($xml->createElementNS($ns, 'v'))->textContent = (string)$value;
@@ -79,6 +84,11 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
                         $text->textContent = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', (string)$value) ?? '';
                     }
                 }
+            }
+            if ($hasTitle) {
+                $lastColumn = chr(64 + count($rows[1]));
+                $merges = $worksheet->appendChild($xml->createElementNS($ns, 'mergeCells'));
+                $merges->appendChild($xml->createElementNS($ns, 'mergeCell'))->setAttribute('ref', 'A1:' . $lastColumn . '1');
             }
             $zip->addFromString('xl/' . $path, $xml->saveXML());
         }
