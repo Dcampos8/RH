@@ -1,0 +1,13 @@
+.dashboard-totals { margin: 20px 0 4px; }
+.dashboard-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.dashboard-chart { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.dashboard-chart canvas { width:min(230px,100%); height:auto; }
+.dashboard-legend { flex:1 1 155px; list-style:none; padding:0; margin:0; }
+.dashboard-legend a { display:grid; grid-template-columns:12px 1fr auto; align-items:center; gap:9px; color:var(--ink); text-decoration:none; border-radius:8px; padding:7px 8px; }
+.dashboard-legend a:hover,.dashboard-legend a[aria-current] { background:#eaf1fa; }
+.dashboard-dot { width:10px; height:10px; border-radius:50%; }
+.dashboard-ranking { padding-left:22px; max-height:390px; overflow:auto; }
+.dashboard-ranking li { padding:5px 0; }
+.dashboard-ranking li div { display:flex; justify-content:space-between; gap:10px; }
+.dashboard-ranking progress { width:100%; height:8px; accent-color:#315985; }
+@media(max-width:900px) { .dashboard-grid { grid-template-columns:minmax(0,1fr); gap:0; } }
