@@ -213,8 +213,8 @@ try {
     'valid_to' => $a['valid_to'],
 ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?><tr><td><?=h($a['name'])?></td><td><?=h($a['emp_pin'])?></td><td class="schedule-lines"><?php foreach($a['schedule_lines'] as $line): ?><div class="schedule-line"><?=h($line)?></div><?php endforeach; ?></td><td><?=h($a['valid_from'])?> a <?=h($a['valid_to'] ?: 'indefinido')?></td><?php if ($canManageSchedules): ?><td><div class="row-actions"><button type="button" class="btn-edit" data-assignment="<?= $editPayload ?>">Editar</button><form method="post" onsubmit="return confirm('¿Quitar esta asignación de horario?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="borrar"><?php foreach($a['ids'] as $assignmentId): ?><input type="hidden" name="assignment_ids[]" value="<?=h($assignmentId)?>"><?php endforeach; ?><button>Quitar</button></form></div></td><?php endif; ?></tr><?php endforeach; ?></tbody></table></section>
 <?php if ($canManageSchedules): ?>
-<section class="card" id="edit-schedule-card" hidden>
-  <h2>Editar horario de <span id="edit-employee-label"></span></h2>
+<dialog class="card edit-dialog" id="edit-schedule-card" data-edit-dialog aria-labelledby="edit-schedule-title">
+  <header class="edit-dialog-header"><h2 id="edit-schedule-title">Editar horario de <span id="edit-employee-label"></span></h2></header>
   <form method="post" id="edit-schedule-form">
     <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
     <input type="hidden" name="action" value="editar">
@@ -241,9 +241,9 @@ try {
     <label>Válido desde<input type="date" name="valid_from" id="edit-valid-from" required></label>
     <label>Válido hasta (vacío = sin fecha final)<input type="date" name="valid_to" id="edit-valid-to"></label>
     <button type="submit">Guardar cambios</button>
-    <button type="button" class="btn-secondary" id="cancel-edit-schedule">Cancelar</button>
+    <button type="button" class="btn-secondary" data-close-edit>Cancelar</button>
   </form>
-</section>
+</dialog>
 <script>
 const editCard = document.getElementById('edit-schedule-card');
 const editLabel = document.getElementById('edit-employee-label');
@@ -255,7 +255,7 @@ const editSunday = document.getElementById('edit-shift-sunday');
 const editFrom = document.getElementById('edit-valid-from');
 const editTo = document.getElementById('edit-valid-to');
 
-document.querySelectorAll('.btn-edit').forEach(btn => {
+document.querySelectorAll('[data-assignment]').forEach(btn => {
   btn.addEventListener('click', () => {
     const data = JSON.parse(btn.dataset.assignment);
     editLabel.textContent = `${data.name} · PIN ${data.pin}`;
@@ -273,14 +273,10 @@ document.querySelectorAll('.btn-edit').forEach(btn => {
     editSunday.value = data.shift_sunday ? String(data.shift_sunday) : '';
     editFrom.value = data.valid_from || '';
     editTo.value = data.valid_to || '';
-    editCard.hidden = false;
-    editCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!editCard.open) editCard.showModal();
   });
 });
 
-document.getElementById('cancel-edit-schedule').addEventListener('click', () => {
-  editCard.hidden = true;
-});
 </script>
 <?php endif; ?>
-</main></body></html>
+</main><script src="assets/edit-dialog.js" defer></script></body></html>

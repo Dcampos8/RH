@@ -114,17 +114,21 @@ try {
 <?php endif; ?>
 <form method="get" class="filters"><label>Año<input type="number" name="anio" min="1900" max="9998" value="<?=h($year)?>"></label><button>Consultar</button></form>
 <?php if ($manage): ?>
-<section class="card"><h2><?=$selected ? 'Editar fecha' : 'Agregar fecha'?></h2>
+<?php if ($selected): ?>
+<dialog class="card edit-dialog" open data-edit-dialog data-open-edit aria-labelledby="edit-date-title">
+<header class="edit-dialog-header"><h2 id="edit-date-title">Editar fecha</h2><a class="button button-secondary" data-close-edit href="calendario.php?anio=<?=h($year)?>">Cerrar</a></header>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php else: ?><section class="card"><h2>Agregar fecha</h2><?php endif; ?>
 <form method="post" class="filters"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <label>Fecha<input type="date" name="fecha" value="<?=h($selected['fecha'] ?? '')?>" <?=$selected ? 'readonly' : ''?> required></label>
 <label>Nombre<input name="nombre" maxlength="150" value="<?=h($selected['nombre'] ?? '')?>" required></label>
 <label>Tipo<select name="tipo"><?php foreach ($types as $key=>$label): ?><option value="<?=h($key)?>" <?=(int)($selected['no_laborable'] ?? 0) === $key ? 'selected' : ''?>><?=h($label)?></option><?php endforeach; ?></select></label>
 <button name="action" value="save">Guardar</button>
 <?php if ($selected): ?><button name="action" value="delete" formnovalidate onclick="return confirm('¿Eliminar esta fecha del calendario?')">Eliminar</button><?php endif; ?>
-</form></section>
+</form><?php if ($selected): ?></dialog><?php else: ?></section><?php endif; ?>
 <?php endif; ?>
 <section class="card table-wrap"><table><thead><tr><th>Fecha</th><th>Nombre</th><th>Tipo</th><?php if ($manage): ?><th>Acción</th><?php endif; ?></tr></thead><tbody>
 <?php foreach ($rows as $row): ?><tr><td><?=h($row['fecha'])?></td><td><?=h($row['nombre'])?></td><td><?=h(!empty($row['predefinido']) && $row['no_laborable'] ? 'Descanso obligatorio (LFT)' : $types[(int)$row['no_laborable']])?></td>
 <?php if ($manage): ?><td><?php if (empty($row['predefinido'])): ?><a href="calendario.php?anio=<?=h($year)?>&amp;editar=<?=h($row['fecha'])?>">Editar</a><?php endif; ?></td><?php endif; ?></tr><?php endforeach; ?>
 </tbody></table><?php if (!$rows && !$error): ?><p>No hay fechas registradas para este año.</p><?php endif; ?></section>
-</main></body></html>
+</main><script src="assets/edit-dialog.js" defer></script></body></html>

@@ -255,7 +255,12 @@ body{background:#f3f5f8;color:#17202a;margin:0;font:15px system-ui}main{width:au
 <?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?><?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
 <?php if ($pdo && $tableSchema !== ''): ?><p class="hint">Base de datos ADMP24 · Tabla <?=h($tableSchema)?>.<?=h('notificaciones_legales')?> · Se muestran hasta 500 registros por vista.</p><?php endif; ?>
 <?php if ($pdo && $tableSchema !== '' && $historyId === 0 && !$showGeneralHistory && $canManage): ?>
-<section class="card"><h2><?=$selectedRecord ? 'Editar notificación #' . h($selectedRecord['id_notificacion']) : 'Capturar notificación'?></h2><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="<?=$selectedRecord ? 'edit' : 'create'?>"><?php if ($selectedRecord): ?><input type="hidden" name="id_notificacion" value="<?=h($selectedRecord['id_notificacion'])?>"><?php endif; ?>
+<?php if ($selectedRecord): ?>
+<dialog class="card edit-dialog" open data-edit-dialog data-open-edit aria-labelledby="edit-legal-title">
+<header class="edit-dialog-header"><h2 id="edit-legal-title">Editar notificación #<?=h($selectedRecord['id_notificacion'])?></h2><a class="button button-secondary" data-close-edit href="notificaciones_legales.php">Cerrar</a></header>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?>
+<?php else: ?><section class="card"><h2>Capturar notificación</h2><?php endif; ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="<?=$selectedRecord ? 'edit' : 'create'?>"><?php if ($selectedRecord): ?><input type="hidden" name="id_notificacion" value="<?=h($selectedRecord['id_notificacion'])?>"><?php endif; ?>
 <div class="form-grid">
 <?php if (isset($columns['expediente'])): ?><label>Expediente *<input name="expediente" maxlength="50" value="<?=h($formValues['expediente'] ?? '')?>" required></label><?php endif; ?>
 <?php if (isset($columns['tipo_juicio'])): ?><label>Tipo de juicio<input name="tipo_juicio" maxlength="100" value="<?=h($formValues['tipo_juicio'] ?? '')?>"></label><?php endif; ?>
@@ -267,8 +272,8 @@ body{background:#f3f5f8;color:#17202a;margin:0;font:15px system-ui}main{width:au
 <?php if (isset($columns['archivo'])): ?><label class="wide">Archivo (nombre o ruta; máximo 255 caracteres)<input name="archivo" maxlength="255" value="<?=h($formValues['archivo'] ?? '')?>"></label><?php endif; ?>
 <?php if (isset($columns['motivo'])): ?><label class="wide">Motivo<textarea name="motivo"><?=h($formValues['motivo'] ?? '')?></textarea></label><?php endif; ?>
 <label class="wide">Motivo de esta captura o cambio (opcional)<textarea name="motivo_cambio" maxlength="1000" placeholder="Quedará guardado en el historial de versiones"></textarea></label>
-</div><div class="actions"><button><?=$selectedRecord ? 'Guardar nueva versión' : 'Guardar notificación'?></button><?php if ($selectedRecord): ?><a class="button" href="notificaciones_legales.php">Cancelar edición</a><?php endif; ?></div>
-</form></section><?php endif; ?>
+</div><div class="actions"><button><?=$selectedRecord ? 'Guardar nueva versión' : 'Guardar notificación'?></button></div>
+</form><?php if ($selectedRecord): ?></dialog><?php else: ?></section><?php endif; ?><?php endif; ?>
 
 <?php if ($pdo && $tableSchema !== '' && $historyId === 0 && !$showGeneralHistory): ?>
 <section class="card"><div class="toolbar"><label>Buscar en las notificaciones<input id="legal-search" type="search" placeholder="Expediente, persona, autoridad o estatus…" autocomplete="off"></label><span class="hint" id="legal-count"><?=count($notificationRows)?> registros</span></div></section>
@@ -283,4 +288,4 @@ body{background:#f3f5f8;color:#17202a;margin:0;font:15px system-ui}main{width:au
 </main><script>
 const legalSearch=document.getElementById('legal-search');if(legalSearch){const legalRows=[...document.querySelectorAll('.legal-row')],count=document.getElementById('legal-count'),empty=document.getElementById('legal-no-results');legalSearch.addEventListener('input',()=>{const q=legalSearch.value.trim().toLocaleLowerCase('es-MX').normalize('NFD').replace(/[\u0300-\u036f]/g,'');let visible=0;for(const row of legalRows){const show=row.dataset.search.toLocaleLowerCase('es-MX').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(q);row.hidden=!show;if(show)visible++;}count.textContent=visible+' de '+legalRows.length+' registros';empty.hidden=visible!==0;});}
 function confirmDelete(form,id){const reason=prompt('Motivo de eliminación (opcional):','');if(reason===null)return false;form.querySelector('[name="motivo_cambio"]').value=reason;return confirm('¿Eliminar la notificación #'+id+'? El registro desaparecerá de la tabla, pero todas sus versiones quedarán guardadas en el historial.');}
-</script></body></html>
+</script><script src="assets/edit-dialog.js" defer></script></body></html>

@@ -396,3 +396,10 @@ body.login-page { min-height: 100vh; padding: 20px; }
 .vacation-rule-option { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; min-width:0 !important; min-height:38px; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
 .vacation-rule-option:has(input:checked) { background:#e9f1fb; border-color:#a9bfdc; }
 .vacation-rule-option input[type="checkbox"] { flex:none; width:16px; height:16px; min-height:0; margin:0; padding:0; accent-color:var(--brand-dark); }
+
+.portal-page .edit-dialog { width:min(780px,calc(100% - 24px)); max-height:calc(100dvh - 28px); color:var(--ink); }
+.portal-page .edit-dialog:modal { margin:auto; }
+.edit-dialog::backdrop { background:#14223599; }
+.edit-dialog-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+.edit-dialog-header h2 { margin:0; overflow-wrap:anywhere; }
+.edit-dialog form label { max-width:100%; }

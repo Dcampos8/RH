@@ -141,7 +141,14 @@ SQL;
             continue;
         }
         $firstAt = new DateTimeImmutable((string)$first['punch_time']);
+        $scheduledStart = $first['hora_inicio'] ?? null;
+        $scheduledEnd = $first['hora_fin'] ?? null;
+        $overnight = $scheduledStart && $scheduledEnd && $scheduledEnd < $scheduledStart;
         $exitOnly = !empty($first['solo_salida']);
+        if (!$exitOnly && count($punches) === 1 && $scheduledStart && $scheduledEnd && $scheduledEnd > $scheduledStart) {
+            $expectedEnd = new DateTimeImmutable($first['fecha'] . ' ' . $scheduledEnd);
+            $exitOnly = $firstAt >= $expectedEnd;
+        }
         $summary = $exitOnly ? ['exit_index' => count($punches) - 1, 'labels' => [count($punches) - 1 => 'Salida']]
             : summarize_attendance_punches($punches);
         $exitAt = $toTime($punches, $summary['exit_index']);
@@ -161,9 +168,6 @@ SQL;
         $overtimeExit = $toTime($punches, $summary['overtime_exit_index'] ?? null);
         $lateMinutes = $exitOnly ? null : calculate_late_minutes($firstAt, (string)$first['fecha'], $first['hora_inicio'] ?? null, $graceMinutes);
         $status = $exitOnly ? 'Sin entrada' : ($lateMinutes === null ? 'Sin horario' : ($lateMinutes > 0 ? 'Retardo' : 'A tiempo'));
-        $scheduledStart = $first['hora_inicio'] ?? null;
-        $scheduledEnd = $first['hora_fin'] ?? null;
-        $overnight = $scheduledStart && $scheduledEnd && $scheduledEnd < $scheduledStart;
         $departureStatus = '—';
         if ($exitAt !== null) {
             $expectedEnd = $scheduledEnd ? new DateTimeImmutable($first['fecha'] . ' ' . $scheduledEnd) : null;
