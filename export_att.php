@@ -43,17 +43,20 @@ try {
             $filters['estado'] = 'retardo';
         }
         $report = build_attendance_report(db(), $from, $to, $filters);
-        if ($mode === 'retardos') {
+        if (in_array($mode, ['excel', 'retardos'], true)) {
             require_once __DIR__ . '/staff_xlsx.php';
             $rows = [['FECHA Y HORA', '', 'PIN', 'Empleado', 'Jornada', 'Estatus', 'Minutos', "Descuento\n(\$3/min)"]];
-            usort($report['rows'], static fn(array $a, array $b): int =>
-                [$a['entrada_fecha'], $a['pin']] <=> [$b['entrada_fecha'], $b['pin']]);
             foreach ($report['rows'] as $row) {
-                $entry = new DateTimeImmutable($row['entrada_fecha']);
-                $rows[] = [$entry->format('d/m/Y'), $entry->format('H:i:s'), $row['pin'], $row['empleado'],
-                    $row['jornada'], $row['estado'], $row['minutos'], $row['descuento']];
+                $entry = $row['entrada'] !== '—' && $row['entrada_fecha'] !== null
+                    ? new DateTimeImmutable($row['entrada_fecha'])
+                    : null;
+                $date = $entry ?? new DateTimeImmutable($row['fecha']);
+                $rows[] = [$date->format('d/m/Y'), $entry?->format('H:i:s') ?? '', $row['pin'], $row['empleado'],
+                    $row['jornada'] ?? $row['horario'], $row['estado'], $row['minutos'] ?? '', $row['descuento']];
             }
-            download_staff_xlsx("retardos_{$from}_a_{$to}.xlsx", ['Retardos' => $rows], true);
+            $lateOnly = $filters['estado'] === 'retardo';
+            $title = $lateOnly ? 'Retardos' : 'Checador';
+            download_staff_xlsx(strtolower($title) . "_{$from}_a_{$to}.xlsx", [$title => $rows], true);
         }
     }
 } catch (Throwable $exception) {

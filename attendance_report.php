@@ -261,7 +261,7 @@ SQL);
                 $allRows[] = [
                     'fecha' => $day, 'entrada_fecha' => null, 'empleado' => trim($shift['emp_firstname'] . ' ' . $shift['emp_lastname']),
                     'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: $entry,
-                    'estado' => 'Sin checadas', 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
+                    'estado' => 'Ausentismo', 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
                     'entrada' => '—', 'salida' => '—', 'salida_comida' => '—', 'regreso_comida' => '—',
                     'entrada_extra' => '—', 'salida_extra' => '—', 'tiempo_extra' => '—', 'comida' => '—',
                     'has_meal' => false, 'has_overtime' => false, 'detalle_marcas' => [],
@@ -285,7 +285,7 @@ SQL);
     $rows = [];
     foreach ($allRows as $r) {
         $keep = match ($filterStatus) {
-            'ausencia' => $r['estado'] === 'Sin checadas',
+            'ausencia' => $r['estado'] === 'Ausentismo',
             'retardo' => $r['estado'] === 'Retardo',
             'a_tiempo' => $r['estado'] === 'A tiempo',
             'sin_horario' => $r['estado'] === 'Sin horario',

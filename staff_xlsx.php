@@ -64,7 +64,7 @@ function download_staff_xlsx(string $filename, array $tables, bool $lateFormat =
             }
             $data = $worksheet->appendChild($xml->createElementNS($ns, 'sheetData'));
             if ($lateFormat) {
-                array_unshift($rows, ['RETARDOS', '', '', '', '', '', '', '']);
+                array_unshift($rows, [strtoupper($title), '', '', '', '', '', '', '']);
             }
             foreach ($rows as $rowIndex => $row) {
                 $line = $data->appendChild($xml->createElementNS($ns, 'row'));
