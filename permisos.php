@@ -244,7 +244,7 @@ $dependencies = [
 ?>
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Permisos · Configuración</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/permissions.css">
+<title>Permisos · Configuración</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/permissions.css?v=2">
 <link rel="icon" href="favicon.php" sizes="any"></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
@@ -308,7 +308,7 @@ $dependencies = [
 </div>
 <div class="permission-exception-list">
 <?php foreach ($exceptionOptions as $id => $option): ?>
-<label class="permission-option" data-exception><input type="checkbox" name="overtime_exceptions[]" value="<?=h($id)?>" <?=in_array((int)$id, $exceptionIds, true) ? 'checked' : ''?>>
+<label class="permission-option" data-exception <?=in_array((int)$id, $exceptionIds, true) ? '' : 'hidden'?>><input type="checkbox" name="overtime_exceptions[]" value="<?=h($id)?>" <?=in_array((int)$id, $exceptionIds, true) ? 'checked' : ''?>>
 <span><?=h($option['nombre'])?><small><?=h($departments[$option['id_departamento']] ?? 'Sin departamento')?> · ID <?=h($id)?></small></span></label>
 <?php endforeach; ?>
 <?php foreach (array_diff($exceptionIds, array_keys($exceptionOptions)) as $id): ?>
@@ -345,17 +345,27 @@ if (exceptionSearch) {
     document.getElementById('exception-selected-toggle').hidden = false;
     const normalize = value => value.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const updateExceptions = () => {
-        const terms = normalize(exceptionSearch.value.trim()).split(/\s+/);
+        const query = normalize(exceptionSearch.value.trim());
+        const terms = query.split(/\s+/);
         let selected = 0;
+        let matches = 0;
         let visible = 0;
         for (const item of items) {
             const checked = item.querySelector('input').checked;
             selected += Number(checked);
-            item.hidden = (onlySelected.checked && !checked) || !terms.every(term => normalize(item.textContent).includes(term));
-            visible += Number(!item.hidden);
+            const match = query !== '' && !onlySelected.checked
+                ? terms.every(term => normalize(item.textContent).includes(term))
+                : checked && terms.every(term => normalize(item.textContent).includes(term));
+            if (match) ++matches;
+            item.hidden = !match || (query !== '' && !onlySelected.checked && visible >= 8);
+            if (!item.hidden) ++visible;
         }
         document.getElementById('exception-count').textContent = selected + ' seleccionados';
-        document.getElementById('exception-empty').hidden = visible > 0;
+        const message = document.getElementById('exception-empty');
+        message.hidden = visible > 0 && matches === visible;
+        message.textContent = matches > visible ? 'Mostrando 8 coincidencias. Escribe más para acotar la búsqueda.'
+            : query ? 'No hay empleados que coincidan.' : 'Busca un empleado para agregarlo.';
+
     };
     exceptionSearch.addEventListener('input', updateExceptions);
     onlySelected.addEventListener('change', updateExceptions);
