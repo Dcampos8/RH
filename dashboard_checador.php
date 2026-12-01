@@ -92,12 +92,24 @@ foreach ($states as $state => $color) {
 </ol><?php endif; ?>
 </section></div>
 <?php if ($selected !== ''): ?>
-<section class="card" id="detalle"><h2><?=h($selected)?> · <?=h(count($details))?> registros</h2>
+<dialog class="dashboard-detail card" id="detalle" aria-labelledby="dashboard-detail-title" open><header><h2 id="dashboard-detail-title"><?=h($selected)?> · <?=h(count($details))?> registros</h2><form method="dialog"><button type="submit">Cerrar</button></form></header>
 <?php if (!$details): ?><p>No hay registros con este estatus.</p><?php else: ?>
 <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Empleado</th><th>Departamento</th><th>Entrada</th><th>Salida</th><th>Checadas</th><th>Min. cobrables</th></tr></thead>
 <tbody><?php foreach ($details as $row): ?><tr><?php foreach (['fecha','empleado','departamento','entrada','salida','cantidad','minutos'] as $key): ?><td><?=h($row[$key] ?? '—')?></td><?php endforeach; ?></tr><?php endforeach; ?></tbody></table></div>
-<?php endif; ?></section><?php endif; ?>
+<?php endif; ?></dialog><?php endif; ?>
 <script>
+const detail = document.getElementById('detalle');
+if (detail && typeof detail.showModal === 'function') {
+    detail.removeAttribute('open');
+    detail.showModal();
+    detail.addEventListener('close', () => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('estatus');
+        url.hash = '';
+        history.replaceState(null, '', url);
+    });
+}
+
 const canvas = document.getElementById('attendance-donut');
 const ctx = canvas.getContext('2d');
 const segments = <?=json_encode($segments, JSON_HEX_TAG | JSON_THROW_ON_ERROR)?>;

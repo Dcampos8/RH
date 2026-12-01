@@ -11,3 +11,8 @@
 .dashboard-ranking li div { display:flex; justify-content:space-between; gap:10px; }
 .dashboard-ranking progress { width:100%; height:8px; accent-color:#315985; }
 @media(max-width:900px) { .dashboard-grid { grid-template-columns:minmax(0,1fr); gap:0; } }
+
+.dashboard-detail { width:min(960px,calc(100% - 24px)); max-height:85vh; margin:auto; color:var(--ink); }
+.dashboard-detail::backdrop { background:#14223599; }
+.dashboard-detail header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.dashboard-detail h2 { margin:0; }
