@@ -48,6 +48,7 @@ function permission_catalog(): array
         'sync_run' => 'Ejecutar sincronización con el reloj',
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
         'overtime_review' => 'Consultar horas extras de todos los departamentos',
+        'vacations_manage' => 'Cargar saldos y gestionar movimientos de vacaciones',
         'vacations_view' => 'Consultar y exportar vacaciones',
         'credentials_view' => 'Consultar licencias y aptos médicos',
         'calendar_view' => 'Consultar calendario laboral',
@@ -88,6 +89,7 @@ function current_user_permissions(): array
             // A missing permission table never grants elevated access.
         }
     }
+    if ($permissions['vacations_manage']) $permissions['vacations_view'] = true;
     if ($permissions['calendar_manage']) $permissions['calendar_view'] = true;
     if ($permissions['overtime_approve']) $permissions['overtime_review'] = true;
     if ($permissions['interviews_manage']) $permissions['interviews_view'] = true;

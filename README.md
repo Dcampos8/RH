@@ -97,3 +97,10 @@ El instalador solicita la cuenta de Windows que ejecutará la tarea. El Programa
 El proceso de Windows necesita acceso a SQL Server y al puerto configurado del reloj. La cuenta SQL requiere `SELECT` en `hr_employee`, `att_terminal`, `att_punches` y `sys_user`; `INSERT` en `hr_employee`, `att_punches` y `sys_logs_auditoria`; además de `SELECT`/`UPDATE` en `rh_sync_config`. La aplicación PHP requiere `SELECT` en tablas de reporte, `sys_user`, `sys_logs_auditoria`, `rh_sync_config`, `rh_branding`, `att_shift`, `rh_employee_schedule` y `rh_user_permissions`; `INSERT` en `hr_employee`, `sys_logs_auditoria` y `rh_user_permissions`; `UPDATE` en `hr_employee`, `rh_user_permissions` y `rh_branding`; para administrar cuentas `INSERT`/`UPDATE` en `sys_user`; y para horarios `INSERT` en `att_shift` más `SELECT`/`INSERT`/`DELETE` en `rh_employee_schedule`.
 
 El puente usa [`pyzk`](https://github.com/fananimi/pyzk), librería comunitaria no oficial. Verifica primero la clave de comunicación y la conectividad del F19. La ruta web `/csl/check` de la captura no se usa.
+
+
+## Vacaciones
+
+Vuelve a ejecutar `sql/vacations_permissions.sql` en CHECADOR. Asigna consulta o gestión en **Configuración → Permisos**. El reporte abre en la semana actual y admite un rango **Desde / Hasta**. Incluye vacaciones autorizadas de ADMP24 y vacaciones programadas o gozadas en el portal.
+
+En **Saldos y movimientos**, descarga la plantilla CSV y carga una fila por ID de empleado y año de saldo. Registra días gozados y pagados por separado. Los pendientes del archivo representan el saldo de apertura al corte. Captura los movimientos posteriores al corte en el portal. Los movimientos existentes de ADMP24 aparecen en el reporte, pero no se descuentan automáticamente del saldo inicial. Usa **Marcar como gozada** para completar una programación existente. Cancelar una programación libera los días reservados.

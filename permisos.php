@@ -27,6 +27,7 @@ $interviewsReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'interviews_manage') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn();
 $seniorityReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'seniority_view')")->fetchColumn();
 $anniversariesReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'anniversaries_view')")->fetchColumn();
+$vacationsManageReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'vacations_manage')")->fetchColumn();
 $vacationsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'vacations_view')")->fetchColumn();
 $credentialsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'credentials_view')")->fetchColumn();
 $calendarReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_view') IS NOT NULL
@@ -123,6 +124,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
             if (!$credentialsReady) {
                 unset($values['credentials_view']);
             }
+            if (!$vacationsManageReady) {
+                unset($values['vacations_manage']);
+            } elseif ($values['vacations_manage']) {
+                $values['vacations_view'] = 1;
+            }
             if (!$vacationsReady) {
                 unset($values['vacations_view']);
             }
@@ -202,6 +208,9 @@ $branding = branding_settings($pdo);
 </section><section class="card"><h2>Vacaciones</h2>
 <?php if ($vacationsReady): ?>
 <label class="permission-option"><input type="checkbox" name="permissions[vacations_view]" value="1" <?=$permissions['vacations_view'] ? 'checked' : ''?>><?=h($catalog['vacations_view'])?></label>
+<?php if ($vacationsManageReady): ?>
+<label class="permission-option"><input type="checkbox" name="permissions[vacations_manage]" value="1" <?=$permissions['vacations_manage'] ? 'checked' : ''?>><?=h($catalog['vacations_manage'])?></label>
+<?php endif; ?>
 <?php else: ?><p>Ejecuta sql/vacations_permissions.sql para habilitar el permiso.</p><?php endif; ?>
 </section><section class="card"><h2>Licencias y aptos médicos</h2>
 <?php if ($credentialsReady): ?>
