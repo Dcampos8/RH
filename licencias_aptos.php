@@ -8,13 +8,17 @@ require_permission('credentials_view');
 
 $branding = branding_settings();
 $today = new DateTimeImmutable('today');
-$soon = $today->modify('+30 days')->format('Y-m-d');
+$soon = $today->modify('+90 days')->format('Y-m-d');
 $today = $today->format('Y-m-d');
 $search = trim((string)($_GET['q'] ?? ''));
 $type = (string)($_GET['tipo'] ?? '');
 $status = (string)($_GET['estado'] ?? '');
+$employeeTypes = ['3' => 'Operador', '2' => 'Taller', '1' => 'Oficina'];
+$employeeType = (string)($_GET['empleado_tipo'] ?? '3');
+if (!in_array($employeeType, ['', '3', '2', '1'], true)) $employeeType = '3';
+$expiringLicenses = 0;
 $types = ['licencia' => 'Licencia', 'apto' => 'Apto médico'];
-$statuses = ['vencido' => 'Vencido', 'proximo' => 'Vence en 30 días', 'vigente' => 'Vigente', 'sin_fecha' => 'Sin vigencia registrada'];
+$statuses = ['vencido' => 'Vencido', 'proximo' => 'Por vencer en 90 días', 'vigente' => 'Vigente', 'sin_fecha' => 'Sin vigencia registrada'];
 $rows = [];
 $error = '';
 
@@ -44,10 +48,11 @@ CROSS JOIN (VALUES ('licencia'), ('apto')) tipos(tipo)
 LEFT JOIN ordenados d ON d.id_empleado = e.id_empleado AND d.tipo = tipos.tipo AND d.orden = 1
 WHERE e.estatus = 'A'
   AND (d.id_empleado IS NOT NULL OR NULLIF(LTRIM(RTRIM(CASE tipos.tipo WHEN 'licencia' THEN e.licencia ELSE e.apto END)), '') IS NOT NULL)
+  AND (? = 0 OR e.tipo_empleado = ?)
   AND (e.nombre LIKE ? OR dep.departamento LIKE ? OR CONVERT(varchar(20), e.id_empleado) = ?)
 ORDER BY CASE WHEN d.vigencia IS NULL THEN 1 ELSE 0 END, vigencia, empleado, e.id_empleado, tipos.tipo
 SQL);
-    $stmt->execute(['%' . $search . '%', '%' . $search . '%', $search]);
+    $stmt->execute([(int)$employeeType, (int)$employeeType, '%' . $search . '%', '%' . $search . '%', $search]);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $expiration = $row['vigencia'];
         $state = match (true) {
@@ -56,6 +61,9 @@ SQL);
             $expiration <= $soon => 'proximo',
             default => 'vigente',
         };
+        if ($row['tipo'] === 'licencia' && $state === 'proximo') {
+            ++$expiringLicenses;
+        }
         if (($type !== '' && $type !== $row['tipo']) || ($status !== '' && $status !== $state)) continue;
         $rows[] = $row + ['estado' => $state];
     }
@@ -73,6 +81,10 @@ SQL);
 <h1>Licencias y aptos médicos</h1>
 <form method="get" class="filters">
 <label>Empleado o departamento<input type="search" name="q" value="<?=h($search)?>" placeholder="Nombre, departamento o ID"></label>
+<label>Tipo de empleado<select name="empleado_tipo">
+<option value="" <?=$employeeType === '' ? 'selected' : ''?>>Todos</option>
+<?php foreach ($employeeTypes as $key => $label): ?><option value="<?=h($key)?>" <?=$employeeType === (string)$key ? 'selected' : ''?>><?=h($label)?></option><?php endforeach; ?>
+</select></label>
 <label>Documento<select name="tipo"><option value="">Todos</option>
 <?php foreach ($types as $key => $label): ?><option value="<?=h($key)?>" <?=$type === $key ? 'selected' : ''?>><?=h($label)?></option><?php endforeach; ?>
 </select></label>
@@ -82,7 +94,10 @@ SQL);
 <button>Consultar</button><a class="button button-secondary" href="licencias_aptos.php">Limpiar</a>
 </form>
 <?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p>
-<?php elseif (!$rows): ?><p>No hay empleados activos con documentos que coincidan con la consulta.</p>
+<?php else: ?>
+<p role="status"><strong><?=h($expiringLicenses)?></strong> licencias por vencer en los próximos 90 días para el tipo de empleado y la búsqueda seleccionados.
+<a href="licencias_aptos.php?<?=h(http_build_query(['empleado_tipo' => $employeeType, 'q' => $search, 'tipo' => 'licencia', 'estado' => 'proximo']))?>">Ver licencias por vencer</a></p>
+<?php if (!$rows): ?><p>No hay empleados activos con documentos que coincidan con la consulta.</p>
 <?php else: ?>
 <section class="card table-wrap">
 <table><thead><tr><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Documento</th><th>Folio</th><th>Tipo de licencia</th><th>Vigencia</th><th>Estado</th></tr></thead><tbody>
@@ -95,5 +110,6 @@ SQL);
 </tr>
 <?php endforeach; ?>
 </tbody></table></section>
+<?php endif; ?>
 <?php endif; ?>
 </main></body></html>
