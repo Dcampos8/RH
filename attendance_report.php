@@ -162,6 +162,7 @@ SQL;
             }
             $reportDate = $exitDate;
         }
+        $entryOnReportDate = !$exitOnly && $firstAt->format('Y-m-d') === $reportDate;
         $mealOut = $toTime($punches, $summary['meal_out_index'] ?? null);
         $mealBack = $toTime($punches, $summary['meal_back_index'] ?? null);
         $overtimeEntry = $toTime($punches, $summary['overtime_entry_index'] ?? null);
@@ -197,7 +198,7 @@ SQL;
             ],
             'marcas_originales' => array_column($punches, 'punch_time'),
             'fecha' => $reportDate,
-            'entrada_nocturna' => $overnight && !$exitOnly && !$entryOutsideRange,
+            'entrada_nocturna' => $overnight && $entryOnReportDate,
             'estado_salida' => $departureStatus,
             'total_marcas_turno' => count($punches),
             'jornada' => !empty($first['hora_inicio']) && !empty($first['hora_fin'])
@@ -208,7 +209,7 @@ SQL;
             'pin' => (string)$first['emp_pin'],
             'departamento' => $deptName,
             'horario' => $first['shift_name'] ?: ($first['hora_inicio'] ?: 'Sin horario'),
-            'entrada' => ($exitOnly || $entryOutsideRange) ? '—' : $firstAt->format('H:i:s'),
+            'entrada' => $entryOnReportDate ? $firstAt->format('H:i:s') : '—',
             'salida_comida' => $mealOut?->format('H:i:s') ?? '—',
             'regreso_comida' => $mealBack?->format('H:i:s') ?? '—',
             'salida' => $exitAt?->format('H:i:s') ?? '—',
