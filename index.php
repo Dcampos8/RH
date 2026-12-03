@@ -95,7 +95,7 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
 <section class="card stats"><div><b><?=count($rows)?></b><br>registros empleado/día</div><div><b><?=$totalPunches?></b><br>checadas</div><div><b><?=$lateDays?></b><br>días con retardo</div><div><b><?=$totalLateMinutes?></b><br>minutos cobrables</div><div><b>$<?=number_format((float)$totalPenalty, 2)?></b><br>descuento calculado</div></section>
 <?php
 $attendanceColumns = [
-    'fecha' => 'Fecha', 'empleado' => 'Empleado', 'departamento' => 'Departamento',
+    'fecha' => 'Fecha', 'pin' => 'PIN', 'empleado' => 'Empleado', 'departamento' => 'Departamento',
     'horario' => 'Horario', 'entrada' => 'Entrada', 'estado' => 'Estado',
     'minutos' => 'Min. cobrables', 'descuento' => 'Descuento', 'salida_comida' => 'Salida comida',
     'regreso_comida' => 'Regreso comida', 'comida' => 'Duración comida', 'salida' => 'Salida',

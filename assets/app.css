@@ -305,6 +305,7 @@ body.login-page { min-height: 100vh; padding: 20px; }
 .attendance-table td { padding: 9px 5px; overflow-wrap: anywhere; }
 .attendance-table th { white-space: normal; }
 .attendance-table td { font-size: 13px; }
+.attendance-table th.attendance-pin { width: 4%; }
 .attendance-table .attendance-empleado { width: 13%; }
 .attendance-table .attendance-departamento { width: 9%; }
 .attendance-table .attendance-estado { width: 8%; }

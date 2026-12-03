@@ -13,6 +13,22 @@ $notice = '';
 $created = $_SESSION['employee_created'] ?? null;
 unset($_SESSION['employee_created']);
 
+function employee_department_options(array $departments): void
+{
+    foreach ($departments as $id => $name) {
+        echo '<option value="' . h($id) . '">' . h($name) . '</option>';
+    }
+}
+
+$departments = [];
+if ($canManageEmployees) {
+    try {
+        $departments = $pdo->query('SELECT id, dept_name FROM dbo.hr_department ORDER BY dept_name, id')->fetchAll(PDO::FETCH_KEY_PAIR);
+    } catch (PDOException $exception) {
+        $error = 'No se pudo consultar el catálogo de departamentos.';
+    }
+}
+
 /**
  * Genera y descarga un archivo Excel XML (.xls) compatible con Excel/Calc/Sheets
  * sin requerir la extensión ZipArchive ni librerías externas.
@@ -100,6 +116,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? '');
         try {
+            $departmentId = null;
+            if ($action === 'row_department' || ($action === 'create' && ($_POST['emp_dept'] ?? '') !== '')) {
+                $departmentId = filter_var($_POST['emp_dept'] ?? null, FILTER_VALIDATE_INT);
+                if ($departmentId === false || !array_key_exists($departmentId, $departments)) {
+                    throw new InvalidArgumentException('Selecciona un departamento del catálogo.');
+                }
+            }
+
+            if ($action === 'row_department') {
+                $employeeId = filter_var($_POST['employee_id'] ?? null, FILTER_VALIDATE_INT);
+                if ($employeeId === false || $employeeId < 1) {
+                    throw new InvalidArgumentException('Selecciona un empleado válido.');
+                }
+                $update = $pdo->prepare('UPDATE e SET emp_dept = ? FROM dbo.hr_employee e WHERE e.id = ? AND NOT EXISTS (SELECT 1 FROM dbo.hr_department d WHERE d.id = e.emp_dept)');
+                $update->execute([$departmentId, $employeeId]);
+                if ($update->rowCount() === 0) {
+                    throw new InvalidArgumentException('El empleado ya tiene departamento o no se encontró.');
+                }
+                audit_event('EMPLOYEE_DEPARTMENT_ASSIGNED', 'Se asignó ' . $departments[$departmentId] . ' al empleado ID ' . $employeeId . '.', (int)$_SESSION['app_user_id']);
+                header('Location: empleados.php?departamento=asignado', true, 303);
+                exit;
+            }
+
             if ($action === 'row_status') {
                 $employeeId = (int)($_POST['employee_id'] ?? 0);
                 $status = filter_var($_POST['emp_active'] ?? null, FILTER_VALIDATE_INT);
@@ -150,6 +189,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $employeeCode = sprintf('%04d', random_int(0, 9999));
                 $fields = ['emp_pin', 'emp_code', 'emp_firstname', 'emp_lastname', 'emp_active'];
                 $values = [(int)$pinText, $employeeCode, $first, $last, 1];
+                if ($departmentId !== null) {
+                    $fields[] = 'emp_dept';
+                    $values[] = $departmentId;
+                }
                 if (!$identity) {
                     $nextId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM dbo.hr_employee WITH (UPDLOCK, HOLDLOCK)')->fetchColumn();
                     array_unshift($fields, 'id');
@@ -177,10 +220,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if (isset($_GET['estado'])) $notice = 'Estatus del empleado actualizado.';
+if (isset($_GET['departamento'])) $notice = 'Departamento asignado.';
 if (isset($_GET['actualizados'])) $notice = (int)$_GET['actualizados'] . ' empleados actualizados.';
 
 try {
-    $employees = $pdo->query('SELECT id, emp_pin, emp_code, emp_firstname, emp_lastname, emp_active FROM dbo.hr_employee ORDER BY emp_firstname, emp_lastname')->fetchAll(PDO::FETCH_ASSOC);
+    $employees = $pdo->query('SELECT e.id, e.emp_pin, e.emp_code, e.emp_firstname, e.emp_lastname, e.emp_active, d.id AS department_id, d.dept_name FROM dbo.hr_employee e LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept ORDER BY e.emp_firstname, e.emp_lastname')->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $exception) {
     $employees = [];
     $error = $error ?: 'No se pudo consultar hr_employee.';
@@ -237,18 +281,35 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <h1>Empleados del checador</h1><p><a href="index.php">Volver al reporte</a><?php if (has_permission('schedule_view')): ?> · <a href="horarios.php">Asignar horarios</a><?php endif; ?></p>
 <?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?><?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
 <?php if ($created): ?><section class="card"><p class="ok">Empleado creado en CHECADOR. Para mandarlo al F19, pulsa “Sincronizar ahora” en el reporte.</p><p><?=h($created['name'])?> · Número de nómina / emp_pin: <?=h($created['pin'])?></p><p>Código aleatorio / emp_code: <span class="credential"><?=h($created['code'])?></span></p><p class="hint">emp_pin identifica al usuario en el F19; emp_code es el código interno aleatorio de 4 dígitos.</p></section><?php endif; ?>
-<?php if ($canManageEmployees): ?><section class="card"><h2>Agregar empleado</h2><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="create"><label>Número de nómina (emp_pin)<input type="number" name="emp_pin" min="1" max="2147483647" required></label><label>Nombre<input name="emp_firstname" maxlength="128" required></label><label>Apellido<input name="emp_lastname" maxlength="128" required></label><button>Crear empleado</button></form><p class="hint">emp_pin se usa como PIN/ID del F19; emp_code se genera aleatoriamente con 4 dígitos. emp_pwd no se usa en esta alta.</p></section><?php endif; ?>
+<?php if ($canManageEmployees): ?><section class="card"><h2>Agregar empleado</h2><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="create"><label>Número de nómina (emp_pin)<input type="number" name="emp_pin" min="1" max="2147483647" required></label><label>Nombre<input name="emp_firstname" maxlength="128" required></label><label>Apellido<input name="emp_lastname" maxlength="128" required></label><label>Departamento<select name="emp_dept"><option value="">Sin departamento</option><?php employee_department_options($departments); ?></select></label><button>Crear empleado</button></form><p class="hint">emp_pin se usa como PIN/ID del F19; emp_code se genera aleatoriamente con 4 dígitos. emp_pwd no se usa en esta alta.</p></section><?php endif; ?>
 <section class="card stats"><div><b id="total-count"><?=$totalEmployees?></b><br>personal</div><div><b id="active-count"><?=$activeEmployees?></b><br>activos</div><div><b id="inactive-count"><?=$inactiveEmployees?></b><br>inactivos</div><div><b id="shown-count"><?=$totalEmployees?></b><br>mostrados</div></section>
 <section class="card"><div class="toolbar"><label>Buscar por nómina, código o nombre<input id="employee-search" type="search" placeholder="Escribe para filtrar…" autocomplete="off"></label><label>Mostrar<select id="status-filter"><option value="all">Todos los estatus</option><option value="1">Solo activos</option><option value="0">Solo inactivos</option></select></label><button type="button" id="clear-filters">Limpiar filtros</button><button type="button" id="export-xls" class="btn-export">Exportar a Excel (.xls)</button></div></section>
 <?php if ($canManageEmployees): ?><section class="card"><form id="bulk-form" class="bulk-form" method="post" onsubmit="return confirmBulkStatus(this)"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="bulk_status"><label>Cambiar estatus de seleccionados<select name="bulk_status" required><option value="">Elige estatus</option><option value="1">Activo</option><option value="0">Inactivo</option></select></label><button>Aplicar a seleccionados</button><button type="button" id="select-visible">Seleccionar visibles</button><button type="button" id="clear-selection">Quitar selección</button><span class="hint" id="selection-count">0 seleccionados</span></form></section><?php endif; ?>
-<section class="card scroll"><h2>Personal de CHECADOR</h2><table><thead><tr><?php if ($canManageEmployees): ?><th class="select-cell">Sel.</th><?php endif; ?><th>Nómina / emp_pin</th><th>Código / emp_code</th><th>Nombre</th><th>Estado</th><?php if ($canManageEmployees): ?><th>Acción</th><?php endif; ?></tr></thead><tbody id="employee-list">
+<section class="card scroll"><h2>Personal de CHECADOR</h2><table><thead><tr><?php if ($canManageEmployees): ?><th class="select-cell">Sel.</th><?php endif; ?><th>Nómina / emp_pin</th><th>Código / emp_code</th><th>Nombre</th><th>Departamento</th><th>Estado</th><?php if ($canManageEmployees): ?><th>Acción</th><?php endif; ?></tr></thead><tbody id="employee-list">
 <?php foreach ($employees as $employee): $active = (int)$employee['emp_active'] === 1; $employeeName = trim($employee['emp_firstname'] . ' ' . $employee['emp_lastname']); ?>
 <tr class="employee-row<?=$active ? '' : ' inactive'?>" data-status="<?=$active ? '1' : '0'?>" data-search="<?=h($employee['emp_pin'] . ' ' . $employee['emp_code'] . ' ' . $employeeName)?>">
 <?php if ($canManageEmployees): ?><td class="select-cell"><input class="employee-select" type="checkbox" name="employee_ids[]" value="<?=h($employee['id'])?>" form="bulk-form" aria-label="Seleccionar <?=h($employeeName)?>"></td><?php endif; ?>
-<td><?=h($employee['emp_pin'])?></td><td><?=h($employee['emp_code'])?></td><td><?=h($employeeName)?></td><td><span class="badge <?=$active ? 'badge-active' : 'badge-inactive'?>"><?=$active ? 'Activo' : 'Inactivo'?></span></td>
+<td><?=h($employee['emp_pin'])?></td><td><?=h($employee['emp_code'])?></td><td><?=h($employeeName)?></td><td>
+<?php if ($employee['department_id'] !== null): ?>
+    <?=h($employee['dept_name'])?>
+<?php elseif ($canManageEmployees && $departments): ?>
+    <form class="row-status" method="post">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="row_department">
+        <input type="hidden" name="employee_id" value="<?=h($employee['id'])?>">
+        <select name="emp_dept" required aria-label="Departamento de <?=h($employeeName)?>">
+            <option value="">Sin departamento</option>
+            <?php employee_department_options($departments); ?>
+        </select>
+        <button>Asignar</button>
+    </form>
+<?php else: ?>
+    Sin departamento
+<?php endif; ?>
+</td><td><span class="badge <?=$active ? 'badge-active' : 'badge-inactive'?>"><?=$active ? 'Activo' : 'Inactivo'?></span></td>
 <?php if ($canManageEmployees): ?><td><form class="row-status" method="post" onsubmit="return confirm('¿Guardar el nuevo estatus de este empleado?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="row_status"><input type="hidden" name="employee_id" value="<?=h($employee['id'])?>"><select name="emp_active" aria-label="Estatus de <?=h($employeeName)?>"><option value="1" <?=$active ? 'selected' : ''?>>Activo</option><option value="0" <?=!$active ? 'selected' : ''?>>Inactivo</option></select><button>Guardar</button></form></td><?php endif; ?></tr>
 <?php endforeach; ?>
-<tr id="no-results" hidden><td colspan="<?= $canManageEmployees ? 6 : 4 ?>" class="empty-state">No hay empleados que coincidan con la búsqueda.</td></tr>
+<tr id="no-results" hidden><td colspan="<?= $canManageEmployees ? 7 : 5 ?>" class="empty-state">No hay empleados que coincidan con la búsqueda.</td></tr>
 </tbody></table></section>
 </main><script>
 const rows=[...document.querySelectorAll('.employee-row')], searchBox=document.getElementById('employee-search'), statusFilter=document.getElementById('status-filter');
