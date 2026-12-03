@@ -57,7 +57,7 @@ def audit(cursor, action: str, details: str, actor_id: int | None):
     )
 
 
-def main(actor_id: int | None, scheduled: bool) -> int:
+def main(actor_id: int | None, scheduled: bool, repair_pin: str | None = None) -> int:
     lock_connection = None
     device = None
     try:
@@ -97,7 +97,7 @@ def main(actor_id: int | None, scheduled: bool) -> int:
 
         with sql_connection() as connection:
             cursor = connection.cursor()
-            cursor.execute("SELECT id, emp_pin, emp_firstname, emp_lastname, emp_active FROM dbo.hr_employee")
+            cursor.execute("SELECT id, emp_pin, emp_code, emp_firstname, emp_lastname, emp_active FROM dbo.hr_employee")
             employees = cursor.fetchall()
             by_db_pin = {str(row.emp_pin).strip(): row for row in employees}
             is_identity, next_emp_id = allocate_id(cursor, "dbo.hr_employee")
@@ -125,6 +125,29 @@ def main(actor_id: int | None, scheduled: bool) -> int:
                 )
                 imported_users += 1
 
+            repaired_users = 0
+            if repair_pin is not None:
+                employee = by_db_pin.get(repair_pin)
+                existing = by_pin.get(repair_pin)
+                if employee is None or not employee.emp_active or existing is None:
+                    raise RuntimeError("El PIN debe existir y estar activo en SQL y en el reloj.")
+                code = str(employee.emp_code or "").strip()
+                if (len(code) != 4 or not code.isascii() or not code.isdigit()
+                        or int(code) == int(repair_pin)):
+                    raise RuntimeError("El empleado necesita un emp_code de cuatro dígitos distinto de su PIN.")
+                if str(existing.password or "").strip():
+                    print("El usuario ya tiene contraseña en el reloj. Se conservó.")
+                elif int(existing.privilege) != 0:
+                    raise RuntimeError("La reparación solo admite usuarios normales del reloj.")
+                else:
+                    device.set_user(uid=existing.uid, user_id=str(existing.user_id), name=existing.name,
+                                    privilege=existing.privilege, password=code,
+                                    group_id=str(existing.group_id or ""), card=existing.card)
+                    refreshed = next((u for u in device.get_users() if u.uid == existing.uid), None)
+                    if refreshed is None or str(refreshed.password or "").strip() != code:
+                        raise RuntimeError("No se pudo verificar la contraseña del usuario en el reloj.")
+                    repaired_users = 1
+
             pushed_users = 0
             occupied_uids = [int(getattr(u, "uid", 0) or 0) for u in terminal_users]
             next_uid = max(occupied_uids, default=0) + 1
@@ -133,8 +156,10 @@ def main(actor_id: int | None, scheduled: bool) -> int:
                 if not pin.isdigit() or int(employee.emp_active) != 1 or pin in by_pin:
                     continue
                 name = (str(employee.emp_firstname or "") + " " + str(employee.emp_lastname or "")).strip()[:24]
+                code = str(employee.emp_code or "").strip()
+                password = code if len(code) == 4 and code.isascii() and code.isdigit() and int(code) != int(pin) else ""
                 device.set_user(uid=next_uid, user_id=pin, name=name, privilege=0,
-                                group_id="", card=0)
+                                password=password, group_id="", card=0)
                 next_uid += 1
                 pushed_users += 1
 
@@ -185,7 +210,7 @@ def main(actor_id: int | None, scheduled: bool) -> int:
                 imported_marks += 1
 
             result_text = (
-            f"OK: usuarios reloj→SQL {imported_users}; usuarios SQL→reloj {pushed_users}; "
+            f"OK: usuarios reloj→SQL {imported_users}; usuarios SQL→reloj {pushed_users}; contraseñas reparadas {repaired_users}; "
             f"fecha local {sync_day.isoformat()}; checadas disponibles en reloj {len(attendance)}; "
             f"checadas nuevas en SQL {imported_marks}; ya existentes {skipped_marks}; "
             f"sin empleado asociado {unmatched_marks}; {clock_status}."
@@ -223,5 +248,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--actor-id", type=int, default=None)
     parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--reparar-password-pin", metavar="PIN")
     args = parser.parse_args()
-    raise SystemExit(main(args.actor_id, args.scheduled))
+    if args.reparar_password_pin is not None and (not args.reparar_password_pin.isascii() or not args.reparar_password_pin.isdigit() or args.scheduled):
+        parser.error("Indica un PIN numérico y ejecuta la reparación de forma manual.")
+    raise SystemExit(main(args.actor_id, args.scheduled, args.reparar_password_pin))
