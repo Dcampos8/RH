@@ -136,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                 $identityQuery = $pdo->prepare("SELECT c.is_identity FROM sys.columns AS c JOIN sys.tables AS t ON t.object_id = c.object_id JOIN sys.schemas AS s ON s.schema_id = t.schema_id WHERE s.name = ? AND t.name = N'notificaciones_legales' AND c.name = N'id_notificacion'");
                 $identityQuery->execute([$tableSchema]);
                 $isIdentity = (bool)$identityQuery->fetchColumn();
+                $identityQuery->closeCursor();
                 if (!$isIdentity) {
                     $currentMax = (int)$pdo->query("SELECT COALESCE(MAX(id_notificacion), 0) FROM $tableSql WITH (UPDLOCK, HOLDLOCK)")->fetchColumn();
                     $historyMax = (int)$pdo->query('SELECT COALESCE(MAX(id_notificacion), 0) FROM dbo.notificaciones_legales_historial WITH (UPDLOCK, HOLDLOCK)')->fetchColumn();
@@ -144,13 +145,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                 $insertFields = array_values(array_filter(array_keys($data), static fn(string $field): bool => isset($columns[$field])));
                 $insertColumns = implode(', ', array_map('legal_ident', $insertFields));
                 $placeholders = implode(', ', array_fill(0, count($insertFields), '?'));
-                $insertSql = "INSERT INTO $tableSql ($insertColumns) OUTPUT INSERTED." . legal_ident('id_notificacion') . " VALUES ($placeholders)";
+                $insertSql = "DECLARE @captura TABLE (id_notificacion bigint NOT NULL);
+                    INSERT INTO $tableSql ($insertColumns)
+                    OUTPUT INSERTED.[id_notificacion] INTO @captura (id_notificacion)
+                    VALUES ($placeholders);
+                    SELECT id_notificacion AS id_notificacion_capturada FROM @captura;";
                 $insert = $pdo->prepare($insertSql);
                 $insert->execute(array_map(static fn(string $field) => $data[$field], $insertFields));
-                $newId = (int)$insert->fetchColumn();
+                $newId = 0;
+                // Un trigger puede devolver resultados antes del SELECT del alta.
+                do {
+                    if ($insert->columnCount() === 1) {
+                        $result = $insert->fetch(PDO::FETCH_ASSOC);
+                        if (isset($result['id_notificacion_capturada'])) {
+                            $newId = (int)$result['id_notificacion_capturada'];
+                        }
+                    }
+                } while ($insert->nextRowset());
+                $insert->closeCursor();
+                if ($newId < 1) throw new RuntimeException('No se recuperó el ID de la notificación capturada.');
                 $read = $pdo->prepare("SELECT * FROM $tableSql WHERE " . legal_ident('id_notificacion') . ' = ?');
                 $read->execute([$newId]);
                 $after = $read->fetch(PDO::FETCH_ASSOC);
+                $read->closeCursor();
                 if (!$after) throw new RuntimeException('Se insertó la notificación pero no se pudo releer para guardar su versión.');
                 legal_add_history($pdo, $newId, 'CREAR', null, $after, $reason);
                 $pdo->commit();
