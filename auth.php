@@ -63,8 +63,9 @@ function permission_catalog(): array
         'calendar_view' => 'Consultar calendario laboral',
         'calendar_manage' => 'Administrar calendario laboral',
         'overtime_delete' => 'Eliminar capturas de horas extras',
+        'overtime_edit' => 'Editar capturas de horas extras',
         'overtime_approve' => 'Aprobar o rechazar horas extras',
-        'overtime_periods' => 'Programar semanas de captura',
+        'overtime_periods' => 'Configurar semanas de horas extras',
         'interviews_view' => 'Consultar entrevistas y vacantes',
         'interviews_manage' => 'Gestionar entrevistas, comentarios y vacantes',
         'seniority_view' => 'Consultar y exportar antigüedad del personal',
@@ -118,7 +119,8 @@ function has_permission(string $permission): bool
 {
     if (!array_key_exists($permission, permission_catalog())) return false;
     $installed = portal_database_config()['installed_permissions'] ?? null;
-    if ($installed !== null && !in_array($permission, $installed, true)) return false;
+    if ($installed !== null && !in_array($permission, $installed, true)
+        && !($permission === 'overtime_edit' && in_array('overtime_capture', $installed, true))) return false;
     if ($permission === 'overtime_approve' && is_admin_user()) return false;
     if (is_admin_user()) return true;
     return current_user_permissions()[$permission] ?? false;

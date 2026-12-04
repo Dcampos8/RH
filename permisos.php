@@ -33,6 +33,7 @@ $credentialsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissio
 $calendarReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_view') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_manage') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn();
 $deleteReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_delete')")->fetchColumn();
+$editReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_edit')")->fetchColumn();
 $approvalReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_approve')")->fetchColumn();
 $overtimeReady = (int)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_capture') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_review') IS NOT NULL
@@ -151,6 +152,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
             if (!$deleteReady) {
                 unset($values['overtime_delete']);
             }
+            if (!$editReady) {
+                unset($values['overtime_edit']);
+            }
 
             $saveExceptions = $exceptionOptions !== null && ($_POST['exceptions_present'] ?? '') === '1';
             $requested = [];
@@ -226,7 +230,7 @@ if ($selectedId > 0) {
 $branding = branding_settings($pdo);
 $groups = [
     ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'], null],
-    ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : [], $deleteReady ? ['overtime_delete'] : []) : [], 'overtime.sql'],
+    ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : [], $deleteReady ? ['overtime_delete'] : [], $editReady ? ['overtime_edit'] : []) : [], 'overtime.sql'],
     ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
     ['interviews', 'Entrevistas y vacantes', $interviewsReady ? ['interviews_view','interviews_manage'] : [], 'interviews.sql'],
     ['credentials', 'Licencias y aptos médicos', $credentialsReady ? ['credentials_view'] : [], 'credentials_permissions.sql'],

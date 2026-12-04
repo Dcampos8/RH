@@ -16,7 +16,7 @@ if (!portal_is_local_request()) {
 
 $modules = [
     'checador' => ['Checador', ['install/checador.sql','schedule_assignments.sql','attendance_settings.sql','sync_config.sql'], ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run']],
-    'overtime' => ['Horas extras', ['install/personal.sql','install/overtime.sql','overtime.sql','overtime_department_windows.sql','overtime_delete.sql','overtime_employee_exceptions.sql'], ['overtime_capture','overtime_review','overtime_periods','overtime_approve','overtime_delete']],
+    'overtime' => ['Horas extras', ['install/personal.sql','install/overtime.sql','overtime.sql','overtime_department_windows.sql','overtime_delete.sql','overtime_edit.sql','overtime_employee_exceptions.sql'], ['overtime_capture','overtime_review','overtime_periods','overtime_approve','overtime_delete','overtime_edit']],
     'calendar' => ['Calendario laboral', [], ['calendar_view','calendar_manage']],
     'credentials' => ['Licencias y aptos médicos', ['install/personal.sql','install/credentials.sql'], ['credentials_view']],
     'anniversaries' => ['Cumpleaños y aniversarios', ['install/personal.sql'], ['anniversaries_view']],

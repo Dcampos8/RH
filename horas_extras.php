@@ -39,7 +39,6 @@ $schedules = [];
 $departments = [];
 $weekdays = overtime_weekdays();
 $errors = [];
-$range = null;
 $reviewFrom = (string)($_GET['desde'] ?? $monday->modify('-1 week')->format('Y-m-d'));
 $reviewTo = (string)($_GET['hasta'] ?? $monday->modify('+6 days')->format('Y-m-d'));
 $statuses = ['approved' => 'Aprobada', 'rejected' => 'Rechazada', '' => 'Pendiente'];
@@ -71,6 +70,7 @@ if ($canCapture) {
 
 $activeSql = $deleteReady ? ' AND rh_deleted_at IS NULL' : '';
 $canDelete = $deleteReady && has_permission('overtime_delete') && ($canReview || ($canCapture && $department !== null));
+$canEdit = has_permission('overtime_edit') && ($canReview || ($canCapture && $department !== null));
 $scopeSql = '';
 $scopeArgs = [];
 if (!$canReview && $department !== null) {
@@ -89,12 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new InvalidArgumentException('La solicitud venció. Recarga la página.');
         }
         $action = $_POST['action'] ?? '';
-        if ($action === 'capture' && $canCapture) {
-            $employeeId = (int)($_POST['employee_id'] ?? 0);
-            $name = trim((string)($employees[$employeeId] ?? ''));
-            if ($department === null || $name === '') {
-                throw new InvalidArgumentException('Selecciona un empleado habilitado para esta cuenta.');
-            }
+        if (($action === 'capture' && $canCapture) || ($action === 'edit' && $canEdit)) {
             $date = overtime_date((string)($_POST['date'] ?? ''))->format('Y-m-d');
             $duration = (string)($_POST['duration'] ?? '');
             $unit = (string)($_POST['duration_unit'] ?? '');
@@ -112,18 +107,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 || preg_match_all('/./us', $reason) > 255) {
                 throw new InvalidArgumentException('Ingresa un monto válido y un motivo de hasta 255 caracteres.');
             }
-            $pdo->beginTransaction();
-            [$from, $to] = overtime_window($pdo, $today, $departmentId, true);
-            if ($date < $from || $date > $to) {
-                throw new InvalidArgumentException('La fecha está fuera de las semanas habilitadas.');
+            $hours = number_format($hours, 2, '.', '');
+            if ($action === 'edit') {
+                $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                if ($id === false) throw new InvalidArgumentException('Selecciona una captura válida.');
+                $pdo->beginTransaction();
+                $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.horas_extras
+                    SET fecha = ?, horas = ?, motivo = ?, monto = ?,
+                        rh_review_status = NULL, rh_reviewed_by = NULL, rh_reviewed_at = NULL'
+                    . ($reasonReady ? ', rh_review_reason = NULL' : '')
+                    . ' WHERE id = ?' . $activeSql . $scopeSql);
+                $stmt->execute([$date, $hours, $reason, $amount, $id, ...$scopeArgs]);
+                if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('La captura ya no está disponible.');
+                audit_event('OVERTIME_EDITED', 'Se corrigió la captura de horas extras #' . $id . '.', $userId);
+                $pdo->commit();
+            } else {
+                $employeeId = (int)($_POST['employee_id'] ?? 0);
+                $name = trim((string)($employees[$employeeId] ?? ''));
+                if ($department === null || $name === '') {
+                    throw new InvalidArgumentException('Selecciona un empleado habilitado para esta cuenta.');
+                }
+                $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.horas_extras
+                    (fecha, horas, motivo, area, usuario_registro, fecha_registro,
+                     nombre_empleado, monto, rh_department_id, rh_admp_employee_id, rh_recorded_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $stmt->execute([$date, $hours, $reason, $department, $username,
+                    (new DateTimeImmutable())->format('Y-m-d H:i:s'), $name, $amount, $departmentId, $employeeId, $userId]);
             }
-            $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.horas_extras
-                (fecha, horas, motivo, area, usuario_registro, fecha_registro,
-                 nombre_empleado, monto, rh_department_id, rh_admp_employee_id, rh_recorded_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$date, number_format($hours, 2, '.', ''), $reason, $department, $username,
-                (new DateTimeImmutable())->format('Y-m-d H:i:s'), $name, $amount, $departmentId, $employeeId, $userId]);
-            $pdo->commit();
         } elseif ($action === 'delete' && $canDelete) {
             $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($id === false) throw new InvalidArgumentException('Selecciona una captura válida.');
@@ -180,7 +190,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit('No tienes permiso para esta acción.');
         }
         $query = ['guardado' => 1];
-        if (in_array($action, ['review', 'delete'], true)) {
+        if (in_array($action, ['review', 'delete', 'edit'], true)) {
             $query += ['desde' => $reviewFrom, 'hasta' => $reviewTo, 'departamento' => $departmentFilter, 'estado' => $statusFilter];
         }
         header('Location: horas_extras.php?' . http_build_query($query), true, 303);
@@ -199,11 +209,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
-    if ($canCapture && $department !== null) {
-        $range = overtime_window($pdo, $today, $departmentId);
-        if (!$canReview) {
-            $reviewTo = (string)($_GET['hasta'] ?? $range[1]);
-            $reviewFrom = (string)($_GET['desde'] ?? overtime_date($range[1])->modify('-13 days')->format('Y-m-d'));
+    if (!$canReview && $canCapture && $department !== null) {
+        try {
+            [$historyStart, $historyEnd] = overtime_window($pdo, $today, $departmentId);
+            $reviewFrom = (string)($_GET['desde'] ?? $historyStart);
+            $reviewTo = (string)($_GET['hasta'] ?? $historyEnd);
+        } catch (PDOException $exception) {
+            error_log('[Horas extras] ' . $exception->getMessage());
         }
     }
     if ($canSchedule) {
@@ -284,7 +296,6 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <h1>Horas extras</h1>
 <?php foreach ($errors as $error): ?><p class="error" role="alert"><?=h($error)?></p><?php endforeach; ?>
 <?php if (isset($_GET['guardado'])): ?><p class="ok" role="status">Cambio guardado.</p><?php endif; ?>
-<?php if ($range): ?><p>Captura habilitada del <?=h($range[0])?> al <?=h($range[1])?>.</p><?php endif; ?>
 
 <?php if ($canCapture): ?>
 <section class="card">
@@ -293,7 +304,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <p>Pide a un administrador que asigne un departamento de ADMP24 a esta cuenta desde Configuración → Permisos.</p>
 <?php elseif (!$employees): ?>
 <p>No hay empleados disponibles en <?=h($department)?>.</p>
-<?php elseif ($range): ?>
+<?php else: ?>
 <form method="post" class="filters">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="capture">
@@ -302,7 +313,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <option value="<?=h($id)?>"><?=h($name)?> · <?=h($id)?></option>
 <?php endforeach; ?>
 </select></label>
-<label>Fecha<input type="date" name="date" min="<?=h($range[0])?>" max="<?=h($range[1])?>" required></label>
+<label>Fecha<input type="date" name="date" required></label>
 <label>Cantidad<input type="number" name="duration" min="0.01" step="0.01" required></label>
 <label>Unidad<select name="duration_unit" required><option value="hours">Horas</option><option value="minutes">Minutos</option></select></label>
 <label>Monto<input type="number" name="amount" min="0" max="99999999.99" step="0.01" required></label>
@@ -315,7 +326,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 
 <?php if ($canSchedule): ?>
 <section class="card">
-<h2>Programar semanas de captura</h2>
+<h2>Configurar semanas por departamento</h2>
 <form method="post" class="filters">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="schedule">
@@ -326,7 +337,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <?php foreach ($weekdays as $number => $day): ?><option value="<?=h($number)?>"><?=h($day)?></option><?php endforeach; ?>
 </select></label>
 <label>Fecha de vigencia<input type="date" name="starts_on" min="<?=h($today->format('Y-m-d'))?>" value="<?=h($today->format('Y-m-d'))?>" required></label>
-<label>Semanas habilitadas<select name="weeks_enabled">
+<label>Semanas del historial inicial<select name="weeks_enabled">
 <option value="1">Solo esta semana</option><option value="2">Esta semana y la pasada</option>
 </select></label>
 <p id="overtime-preview" aria-live="polite"></p>
@@ -346,7 +357,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
         const end = new Date(start);
         end.setUTCDate(end.getUTCDate() + 6);
         if (form.elements.weeks_enabled.value === '2') start.setUTCDate(start.getUTCDate() - 7);
-        output.textContent = 'Al entrar en vigor, se podrá capturar del ' + start.toISOString().slice(0, 10) + ' al ' + end.toISOString().slice(0, 10) + '.';
+        output.textContent = 'Rango inicial del historial para la semana de vigencia: del ' + start.toISOString().slice(0, 10) + ' al ' + end.toISOString().slice(0, 10) + '. La captura admite cualquier fecha válida.';
     };
     form.addEventListener('change', refresh);
     refresh();
@@ -354,7 +365,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </script>
 <p class="muted">Cada regla aplica al departamento indicado hasta su siguiente cambio programado. Los cambios futuros entran en vigor el día de inicio elegido. Por defecto, Mantenimiento inicia el jueves y Neumáticos y los demás departamentos el lunes.</p>
 <?php if ($schedules): ?>
-<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas habilitadas</th><th>Último cambio</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas del historial inicial</th><th>Último cambio</th></tr></thead><tbody>
 <?php foreach ($schedules as $schedule): ?>
 <tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td><td><?=h($schedule['actor'] ?? ('Cuenta #' . $schedule['updated_by']))?> · <?=h(format_utc_local($schedule['updated_at']))?></td></tr>
 <?php endforeach; ?>
@@ -390,7 +401,7 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </form>
 <?php endif; ?>
 <div class="table-wrap"><table>
-<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><?php if ($canReview): ?><th>Estado</th><?php endif; ?><?php if ($canDelete): ?><th>Acciones</th><?php endif; ?><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
+<thead><tr><th>Fecha</th><th>ID empleado</th><th>Empleado</th><th>Departamento</th><th>Horas</th><th>Motivo</th><th>Monto</th><th>Capturó</th><?php if ($canReview): ?><th>Estado</th><?php endif; ?><?php if ($canDelete || $canEdit): ?><th>Acciones</th><?php endif; ?><?php if ($canApprove && $canReview && $reasonReady): ?><th>Seleccionar</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($rows as $row): ?>
 <tr>
@@ -398,12 +409,20 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <td><?=h($row[$key] ?? '—')?></td>
 <?php endforeach; ?>
 <?php if ($canReview): ?><td><?=h($statuses[$row['rh_review_status'] ?? ''] ?? '—')?><?php if (!empty($row['rh_review_reason'])): ?><br><?=h($row['rh_review_reason'])?><?php endif; ?></td><?php endif; ?>
-<?php if ($canDelete): ?><td>
+<?php if ($canDelete || $canEdit): ?><td>
+<?php if ($canEdit): ?>
+<button type="button" data-overtime-edit data-id="<?=h($row['id'])?>" data-date="<?=h($row['fecha'])?>"
+    data-duration="<?=h($row['horas'])?>" data-amount="<?=h($row['monto'])?>" data-reason="<?=h($row['motivo'])?>"
+    data-employee="<?=h($row['nombre_empleado'])?>">Editar</button>
+<?php endif; ?>
+<?php if ($canDelete): ?>
 <form method="post" onsubmit="return confirm('¿Eliminar esta captura de horas extras?')">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="id" value="<?=h($row['id'])?>">
 <button name="action" value="delete">Eliminar</button>
-</form></td><?php endif; ?>
+</form>
+<?php endif; ?>
+</td><?php endif; ?>
 <?php if ($canApprove && $canReview && $reasonReady): ?><td>
 <?php if ($row['rh_review_status'] === null): ?>
 <input type="checkbox" form="overtime-review" name="ids[]" value="<?=h($row['id'])?>" aria-label="Seleccionar registro <?=h($row['id'])?>">
@@ -412,6 +431,43 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 </tr>
 <?php endforeach; ?>
 </tbody></table></div>
+<?php if ($canEdit): ?>
+<dialog class="card edit-dialog" id="overtime-edit-dialog" aria-labelledby="overtime-edit-title">
+<div class="edit-dialog-header">
+<h2 id="overtime-edit-title">Editar horas extras</h2>
+<form method="dialog"><button type="submit">Cerrar</button></form>
+</div>
+<p id="overtime-edit-employee"></p>
+<form method="post" class="filters">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="action" value="edit">
+<input type="hidden" name="id">
+<label>Fecha<input type="date" name="date" required></label>
+<label>Cantidad<input type="number" name="duration" min="0.01" step="0.01" required></label>
+<label>Unidad<select name="duration_unit"><option value="hours">Horas</option><option value="minutes">Minutos</option></select></label>
+<label>Monto<input type="number" name="amount" min="0" max="99999999.99" step="0.01" required></label>
+<label>Motivo<input name="reason" maxlength="255" required></label>
+<p class="muted">Si el registro ya se revisó, al editarlo volverá a quedar pendiente.</p>
+<button type="submit">Guardar cambios</button>
+</form>
+</dialog>
+<script>
+(() => {
+    const dialog = document.getElementById('overtime-edit-dialog');
+    const form = dialog.querySelector('form[method="post"]');
+    document.querySelectorAll('[data-overtime-edit]').forEach(button => {
+        button.addEventListener('click', () => {
+            form.reset();
+            for (const field of ['id', 'date', 'duration', 'amount', 'reason']) {
+                form.elements.namedItem(field).value = button.dataset[field];
+            }
+            document.getElementById('overtime-edit-employee').textContent = button.dataset.employee;
+            dialog.showModal();
+        });
+    });
+})();
+</script>
+<?php endif; ?>
 <?php else: ?><p>No hay registros para las fechas consultadas.</p><?php endif; ?>
 </section>
 <?php endif; ?>
