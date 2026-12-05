@@ -5,7 +5,10 @@ date_default_timezone_set('America/Mexico_City');
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     $secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    session_name('RHSESSID');
+    ini_set('session.use_strict_mode', '1');
     session_set_cookie_params(['httponly' => true, 'secure' => $secure, 'samesite' => 'Lax']);
+    session_cache_limiter('nocache');
     session_start();
 }
 require_once __DIR__ . '/db.php';
