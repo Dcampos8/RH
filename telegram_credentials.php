@@ -84,36 +84,67 @@ try {
 ?>
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Telegram · Licencias y aptos</title><link rel="stylesheet" href="assets/app.css"></head>
+<title>Telegram · Licencias y aptos</title><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/telegram-credentials.css"></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <?php render_module_tabs('credentials'); ?>
-<p><a href="licencias_aptos.php">Volver a Licencias y aptos</a></p>
-<h1>Aviso diario por Telegram</h1>
-<p>El aviso está programado para las 9:00 a. m., hora de Ciudad de México, cuando la tarea del servidor está instalada.</p>
-<?php if ($error !== ''): ?><p class="error" role="alert"><?=h($error)?></p>
-<?php elseif (isset($_GET['guardado'])): ?><p role="status">Configuración guardada.</p><?php endif; ?>
-<?php if ($testResult !== null): ?>
-<p class="<?=$testResult['ok'] ? '' : 'error'?>" role="<?=$testResult['ok'] ? 'status' : 'alert'?>"><?=h($testResult['message'])?></p>
-<?php endif; ?>
-<?php if ($settings !== null): ?>
-<form method="post" action="telegram_credentials.php" class="filters">
-<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-<label>Token del bot<input type="password" name="bot_token" maxlength="255" autocomplete="new-password"
-    placeholder="<?=$settings['has_token'] ? 'Token guardado' : ''?>"></label>
-<label>ID del chat principal<input name="chat_id" maxlength="21" required value="<?=h($settings['chat_id'])?>"></label>
-<label>IDs de chats adicionales
-    <textarea name="additional_chat_ids" rows="3" aria-describedby="telegram-chat-help"><?=h($settings['additional_chat_ids'])?></textarea>
-    <small id="telegram-chat-help">Usa un ID por línea o sepáralos con comas.</small>
-</label>
-<label>URL base de RH<input type="url" name="portal_url" maxlength="2048" required
-    placeholder="http://192.168.10.38:8080/rh/" value="<?=h($settings['portal_url'])?>"></label>
-<label><input type="checkbox" name="enabled" <?=$settings['enabled'] ? 'checked' : ''?>> Activar aviso diario</label>
-<button>Guardar</button>
-</form>
-<form method="post" action="telegram_credentials.php">
-<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-<button type="submit" name="action" value="test">Enviar prueba al chat principal</button>
-<p>La prueba usa el token y el chat principal guardados. Guarda los cambios antes de probar.</p>
-</form>
-<?php endif; ?>
+<div class="telegram-settings">
+    <a class="button button-secondary" href="licencias_aptos.php">Volver a Licencias y aptos</a>
+    <h1>Aviso diario por Telegram</h1>
+    <p class="telegram-description">Envío a las 9:00 a. m., hora de Ciudad de México, con la tarea del servidor instalada.</p>
+
+    <?php if ($error !== ''): ?><p class="error" role="alert"><?=h($error)?></p>
+    <?php elseif (isset($_GET['guardado'])): ?><p class="telegram-feedback" role="status">Configuración guardada.</p><?php endif; ?>
+
+    <?php if ($settings !== null): ?>
+    <section class="telegram-card" aria-labelledby="telegram-config-title">
+        <h2 id="telegram-config-title">Configuración del aviso</h2>
+        <form method="post" action="telegram_credentials.php">
+            <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+            <div class="telegram-fields">
+                <label>Token del bot
+                    <input type="password" name="bot_token" maxlength="255" autocomplete="new-password"
+                        placeholder="<?=$settings['has_token'] ? 'Token guardado' : ''?>">
+                </label>
+                <label>URL base de RH
+                    <input type="url" name="portal_url" maxlength="2048" required
+                        placeholder="http://192.168.10.38:8080/rh/" value="<?=h($settings['portal_url'])?>">
+                </label>
+            </div>
+            <fieldset class="telegram-destinations">
+                <legend>Destinatarios</legend>
+                <div class="telegram-fields">
+                    <label>ID del chat principal
+                        <input name="chat_id" maxlength="21" required value="<?=h($settings['chat_id'])?>">
+                    </label>
+                    <label>IDs de chats adicionales
+                        <textarea name="additional_chat_ids" rows="3" aria-describedby="telegram-chat-help"><?=h($settings['additional_chat_ids'])?></textarea>
+                        <small id="telegram-chat-help">Un ID por línea o separados por comas.</small>
+                    </label>
+                </div>
+            </fieldset>
+            <div class="telegram-actions">
+                <label class="telegram-enabled">
+                    <input type="checkbox" name="enabled" <?=$settings['enabled'] ? 'checked' : ''?>>
+                    Activar aviso diario
+                </label>
+                <button type="submit">Guardar configuración</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="telegram-card" aria-labelledby="telegram-test-title">
+        <form method="post" action="telegram_credentials.php" class="telegram-test">
+            <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+            <div>
+                <h2 id="telegram-test-title">Mensaje de prueba</h2>
+                <p class="telegram-description">Se envía solo al chat principal guardado.</p>
+            </div>
+            <button class="button-secondary" type="submit" name="action" value="test">Enviar prueba</button>
+        </form>
+        <?php if ($testResult !== null): ?>
+        <p class="<?=$testResult['ok'] ? 'telegram-feedback' : 'error'?>" role="<?=$testResult['ok'] ? 'status' : 'alert'?>"><?=h($testResult['message'])?></p>
+        <?php endif; ?>
+    </section>
+    <?php endif; ?>
+</div>
 </main></body></html>
