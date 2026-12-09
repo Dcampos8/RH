@@ -116,7 +116,7 @@ El puente usa [`pyzk`](https://github.com/fananimi/pyzk), librería comunitaria 
 
 La tarea `RH_Credentials_Telegram` envía a las 9:00 a. m., hora de Ciudad de México. La tarea `RH_Credentials_Telegram_Responses` escucha las selecciones del bot. Si ya instalaste el aviso, vuelve a aplicar `sql/credentials_telegram.sql` y ejecuta el instalador otra vez para registrar ambas tareas. Usa un bot dedicado al portal, ya que Telegram admite un solo receptor de actualizaciones para ese bot.
 
-En el mensaje, selecciona **Aptos** o **Licencias** y después **Operadores**, **Taller** o **Administrativo**, según los vencimientos disponibles. La lista paginada aparece en el mismo chat y muestra el nombre, el estado y la fecha de vencimiento, sin folios. El resumen usa las vigencias del personal activo y el plazo de 90 días del módulo. Configura únicamente chats autorizados para consultar esos datos.
+En el mensaje, selecciona **Licencias vencidas**, **Licencias por vencer**, **Aptos vencidos** o **Aptos por vencer**. Después elige **Operadores**, **Taller** o **Administrativo**, según los resultados de esa categoría. La lista aparece en el mismo chat con el nombre y la fecha de vencimiento. El resumen usa las vigencias del personal activo y el plazo de 90 días del módulo. Configura únicamente chats autorizados para consultar esos datos.
 
 ## Vacaciones
 

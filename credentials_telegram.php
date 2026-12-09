@@ -26,6 +26,14 @@ function credentials_telegram_daily_message(): array
     return credentials_telegram_message(credential_documents(0, '', credentials_telegram_day()));
 }
 
+function credentials_telegram_categories(): array
+{
+    return [
+        'licencia' => ['vencido' => 'Licencias vencidas', 'proximo' => 'Licencias por vencer'],
+        'apto' => ['vencido' => 'Aptos vencidos', 'proximo' => 'Aptos por vencer'],
+    ];
+}
+
 function credentials_telegram_message(iterable $documents): array
 {
     $counts = [
@@ -35,6 +43,12 @@ function credentials_telegram_message(iterable $documents): array
     foreach ($documents as $document) {
         if (isset($counts[$document['tipo']][$document['estado']])) {
             ++$counts[$document['tipo']][$document['estado']];
+        }
+    }
+    $buttons = [];
+    foreach (credentials_telegram_categories() as $document => $statuses) {
+        foreach ($statuses as $status => $label) {
+            $buttons[] = [['text' => $label, 'callback_data' => "rh:$document:$status"]];
         }
     }
     return [
@@ -47,10 +61,7 @@ function credentials_telegram_message(iterable $documents): array
             $counts['apto']['vencido'],
             $counts['apto']['proximo']
         ),
-        'reply_markup' => ['inline_keyboard' => [[
-            ['text' => 'Aptos', 'callback_data' => 'rh:apto'],
-            ['text' => 'Licencias', 'callback_data' => 'rh:licencia'],
-        ]]],
+        'reply_markup' => ['inline_keyboard' => $buttons],
     ];
 }
 
@@ -67,30 +78,31 @@ function credentials_telegram_chat_ids(string $input): array
 
 function credentials_telegram_selection(string $data): ?array
 {
-    if ($data === 'rh:resumen') {
+    if ($data === 'rh:resumen' || preg_match('/\Arh:(apto|licencia)(?::[123]:[1-9][0-9]{0,5})?\z/', $data)) {
         return credentials_telegram_daily_message();
     }
-    if (!preg_match('/\Arh:(apto|licencia)(?::([123]):([1-9][0-9]{0,5}))?\z/', $data, $selection)) {
+    if (!preg_match('/\Arh:(apto|licencia):(vencido|proximo)(?::([123]):([1-9][0-9]{0,5}))?\z/', $data, $selection)) {
         return null;
     }
 
     $document = $selection[1];
-    $employeeType = (int)($selection[2] ?? 0);
-    $page = (int)($selection[3] ?? 1);
+    $status = $selection[2];
+    $employeeType = (int)($selection[3] ?? 0);
+    $page = (int)($selection[4] ?? 1);
     $documents = credential_documents($employeeType, '', credentials_telegram_day());
-    return credentials_telegram_list($documents, $document, $employeeType, $page);
+    return credentials_telegram_list($documents, $document, $status, $employeeType, $page);
 }
 
-function credentials_telegram_list(iterable $documents, string $document, int $employeeType, int $page): array
+function credentials_telegram_list(iterable $documents, string $document, string $status, int $employeeType, int $page): array
 {
-    $title = ['apto' => 'Aptos médicos', 'licencia' => 'Licencias'][$document];
+    $title = credentials_telegram_categories()[$document][$status];
+    $category = "rh:$document:$status";
     $labels = array_intersect_key([3 => 'Operadores', 2 => 'Taller', 1 => 'Administrativo'], credential_employee_types());
-    $statuses = ['vencido' => 'Vencido', 'proximo' => 'Por vencer'];
     $available = [];
     $rows = [];
     foreach ($documents as $row) {
         $type = (int)$row['tipo_empleado'];
-        if ($row['tipo'] !== $document || !isset($labels[$type], $statuses[$row['estado']])) {
+        if ($row['tipo'] !== $document || $row['estado'] !== $status || !isset($labels[$type])) {
             continue;
         }
         $available[$type] = true;
@@ -104,7 +116,7 @@ function credentials_telegram_list(iterable $documents, string $document, int $e
     if ($employeeType === 0) {
         $types = [];
         foreach (array_intersect_key($labels, $available) as $type => $label) {
-            $types[] = ['text' => $label, 'callback_data' => "rh:$document:$type:1"];
+            $types[] = ['text' => $label, 'callback_data' => "$category:$type:1"];
         }
         if ($types !== []) {
             $buttons[] = $types;
@@ -124,22 +136,22 @@ function credentials_telegram_list(iterable $documents, string $document, int $e
                 $name = preg_replace('/\s+/u', ' ', (string)$row['empleado']) ?? '';
                 $name = preg_replace('/\A(.{100}).+\z/u', '$1…', $name) ?? '';
                 $date = implode('/', array_reverse(explode('-', $row['vigencia'])));
-                $lines[] = '• ' . $name . ' · ' . $statuses[$row['estado']] . ' · ' . $date;
+                $lines[] = '• ' . $name . ' · ' . $date;
             }
             $text .= implode("\n", $lines);
             if ($lastPage > 1) {
                 $text .= "\n\nPágina $page de $lastPage";
                 $navigation = [];
                 if ($page > 1) {
-                    $navigation[] = ['text' => 'Anterior', 'callback_data' => "rh:$document:$employeeType:" . ($page - 1)];
+                    $navigation[] = ['text' => 'Anterior', 'callback_data' => "$category:$employeeType:" . ($page - 1)];
                 }
                 if ($page < $lastPage) {
-                    $navigation[] = ['text' => 'Siguiente', 'callback_data' => "rh:$document:$employeeType:" . ($page + 1)];
+                    $navigation[] = ['text' => 'Siguiente', 'callback_data' => "$category:$employeeType:" . ($page + 1)];
                 }
                 $buttons[] = $navigation;
             }
         }
-        $buttons[] = [['text' => 'Cambiar tipo de empleado', 'callback_data' => "rh:$document"]];
+        $buttons[] = [['text' => 'Cambiar tipo de empleado', 'callback_data' => $category]];
     }
     $buttons[] = [$back];
     return ['text' => $text, 'reply_markup' => ['inline_keyboard' => $buttons]];
