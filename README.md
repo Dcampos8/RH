@@ -103,6 +103,19 @@ El proceso de Windows necesita acceso a SQL Server y al puerto configurado del r
 El puente usa [`pyzk`](https://github.com/fananimi/pyzk), librería comunitaria no oficial. Verifica primero la clave de comunicación y la conectividad del F19. La ruta web `/csl/check` de la captura no se usa.
 
 
+## Aviso de licencias y aptos por Telegram
+
+1. Ejecuta `sql/credentials_telegram.sql` en CHECADOR. La cuenta SQL del portal necesita `SELECT` y `UPDATE` en `dbo.rh_credentials_telegram`, además de los permisos de lectura que ya usa Licencias y aptos en ADMP24.
+2. Crea un bot en Telegram con BotFather. Abre el chat con el bot y pulsa **Iniciar**, o añade el bot al grupo que recibirá el aviso.
+3. En RH, entra como admin y abre **Licencias y aptos → Configurar Telegram**. Captura el token, el ID numérico del chat y la URL base de RH. Activa el aviso y guarda. Deja el token en blanco al editar otros campos para conservar el token guardado.
+4. Desde la carpeta de RH en el servidor Windows, ejecuta el instalador de la tarea con la ruta al PHP del servidor. Ese PHP debe tener `curl` y `pdo_sqlsrv`, y acceso a SQL Server y a `api.telegram.org`.
+
+```powershell
+.\sync\install-credentials-telegram-task.ps1 -PhpPath 'C:\xampp\php\php.exe'
+```
+
+La tarea envía a las 9:00 a. m., hora de Ciudad de México. El resumen usa las vigencias del personal activo y el plazo de 90 días del módulo. Los botones abren el portal con el filtro de Operadores, Taller o Administrativo. Para abrir una URL interna, el dispositivo necesita acceso a la red del portal y la cuenta necesita permiso para Licencias y aptos.
+
 ## Vacaciones
 
 Ejecuta `sql/vacations_permissions.sql` en CHECADOR y `sql/vacations_admp24.sql` en ADMP24. Otorga gestión desde **Configuración → Permisos**. La cuenta SQL de ADMP24 requiere lectura de catálogos y lectura/escritura en `vacaciones_saldos`, `vacaciones_periodos` y `vacaciones_pagos`.

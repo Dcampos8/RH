@@ -4,21 +4,25 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/branding.php';
 require_once __DIR__ . '/module_tabs.php';
 
+require_once __DIR__ . '/credential_documents.php';
+
+$requestedEmployeeType = (string)($_GET['empleado_tipo'] ?? '');
+if (empty($_SESSION['app_user_id']) && isset(credential_employee_types()[$requestedEmployeeType])) {
+    header('Location: login.php?credenciales_tipo=' . $requestedEmployeeType, true, 303);
+    exit;
+}
 require_permission('credentials_view');
 
 $branding = branding_settings();
-$today = new DateTimeImmutable('today');
-$soon = $today->modify('+90 days')->format('Y-m-d');
-$today = $today->format('Y-m-d');
 $search = trim((string)($_GET['q'] ?? ''));
 $type = (string)($_GET['tipo'] ?? '');
 $status = (string)($_GET['estado'] ?? '');
 if (($_GET['por_vencer'] ?? '') === '1' && in_array($type, ['licencia', 'apto'], true)) {
     $status = 'proximo';
 }
-$employeeTypes = ['3' => 'Operador', '2' => 'Taller', '1' => 'Oficina'];
+$employeeTypes = credential_employee_types();
 $employeeType = (string)($_GET['empleado_tipo'] ?? '3');
-if (!in_array($employeeType, ['', '3', '2', '1'], true)) $employeeType = '3';
+if (!in_array($employeeType, array_merge([''], array_map('strval', array_keys($employeeTypes))), true)) $employeeType = '3';
 $expiring = ['licencia' => 0, 'apto' => 0];
 $types = ['licencia' => 'Licencia', 'apto' => 'Apto médico'];
 $statuses = ['vencido' => 'Vencido', 'proximo' => 'Por vencer en 90 días', 'vigente' => 'Vigente', 'sin_fecha' => 'Sin vigencia registrada'];
@@ -26,49 +30,13 @@ $rows = [];
 $error = '';
 
 try {
-    $stmt = db_admp24()->prepare(<<<'SQL'
-WITH documentos AS (
-    SELECT doc.id_empleado, doc.id_tipo_documento, doc.vigencia,
-        CASE
-            WHEN etiqueta.nombre COLLATE Latin1_General_100_CI_AI LIKE N'%apto%'
-              OR etiqueta.nombre COLLATE Latin1_General_100_CI_AI LIKE N'%aptitud%' THEN 'apto'
-            WHEN etiqueta.nombre COLLATE Latin1_General_100_CI_AI LIKE N'%licencia%' THEN 'licencia'
-        END AS tipo
-    FROM dbo.documentos_por_empleado doc
-    LEFT JOIN dbo.documentos_por_tipo_empleado t ON t.id_tipo_documento = doc.id_tipo_documento
-    CROSS APPLY (SELECT CONCAT(t.nombre, N' ', t.nombre_corto, N' ', doc.nombre) AS nombre) etiqueta
-), ordenados AS (
-    SELECT *, ROW_NUMBER() OVER (PARTITION BY id_empleado, tipo ORDER BY vigencia DESC, id_tipo_documento) AS orden
-    FROM documentos WHERE tipo IS NOT NULL
-)
-SELECT e.id_empleado, LTRIM(RTRIM(e.nombre)) AS empleado, dep.departamento, tipos.tipo,
-    NULLIF(LTRIM(RTRIM(CASE tipos.tipo WHEN 'licencia' THEN e.licencia ELSE e.apto END)), '') AS folio,
-    CASE WHEN tipos.tipo = 'licencia' THEN e.licencia_tipo END AS licencia_tipo,
-    CONVERT(char(10), d.vigencia, 23) AS vigencia
-FROM dbo.cat_empleados e
-LEFT JOIN dbo.cat_departamentos dep ON dep.id_departamento = e.id_departamento
-CROSS JOIN (VALUES ('licencia'), ('apto')) tipos(tipo)
-LEFT JOIN ordenados d ON d.id_empleado = e.id_empleado AND d.tipo = tipos.tipo AND d.orden = 1
-WHERE e.estatus = 'A'
-  AND (d.id_empleado IS NOT NULL OR NULLIF(LTRIM(RTRIM(CASE tipos.tipo WHEN 'licencia' THEN e.licencia ELSE e.apto END)), '') IS NOT NULL)
-  AND (? = 0 OR e.tipo_empleado = ?)
-  AND (e.nombre LIKE ? OR dep.departamento LIKE ? OR CONVERT(varchar(20), e.id_empleado) = ?)
-ORDER BY CASE WHEN d.vigencia IS NULL THEN 1 ELSE 0 END, vigencia, empleado, e.id_empleado, tipos.tipo
-SQL);
-    $stmt->execute([(int)$employeeType, (int)$employeeType, '%' . $search . '%', '%' . $search . '%', $search]);
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $expiration = $row['vigencia'];
-        $state = match (true) {
-            $expiration === null => 'sin_fecha',
-            $expiration < $today => 'vencido',
-            $expiration <= $soon => 'proximo',
-            default => 'vigente',
-        };
+    foreach (credential_documents((int)$employeeType, $search, new DateTimeImmutable('today')) as $row) {
+        $state = $row['estado'];
         if ($state === 'proximo') {
             ++$expiring[$row['tipo']];
         }
         if (($type !== '' && $type !== $row['tipo']) || ($status !== '' && $status !== $state)) continue;
-        $rows[] = $row + ['estado' => $state];
+        $rows[] = $row;
     }
 } catch (Throwable $exception) {
     error_log('[Licencias y aptos] ' . $exception->getMessage());
@@ -82,6 +50,7 @@ SQL);
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('credentials'); ?>
 <h1>Licencias y aptos médicos</h1>
+<?php if (is_admin_user()): ?><p><a class="button button-secondary" href="telegram_credentials.php">Configurar Telegram</a></p><?php endif; ?>
 <form method="get" class="filters" id="credential-filters">
 <label>Empleado o departamento<input type="search" name="q" value="<?=h($search)?>" placeholder="Nombre, departamento o ID"></label>
 <label>Tipo de empleado<select name="empleado_tipo">

@@ -8,8 +8,14 @@ if (!is_file(__DIR__ . '/config.php') && portal_is_local_request() && !getenv('C
 require_once __DIR__ . '/branding.php';
 $branding = branding_settings();
 
+require_once __DIR__ . '/credential_documents.php';
+$credentialType = (string)($_GET['credenciales_tipo'] ?? '');
+$loginDestination = isset(credential_employee_types()[$credentialType])
+    ? 'licencias_aptos.php?empleado_tipo=' . $credentialType
+    : 'inicio.php';
+
 if (!empty($_SESSION['app_user_id'])) {
-    header('Location: inicio.php', true, 303);
+    header('Location: ' . $loginDestination, true, 303);
     exit;
 }
 $error = '';
@@ -37,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (Throwable $auditException) {
                     error_log('[RH login] Sesión válida, pero falló la auditoría: ' . $auditException->getMessage());
                 }
-                header('Location: inicio.php', true, 303);
+                header('Location: ' . $loginDestination, true, 303);
                 exit;
             }
             $error = 'Usuario o contraseña incorrectos.';
