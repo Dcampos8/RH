@@ -13,8 +13,18 @@ try {
     }
     $day = new DateTimeImmutable('today', new DateTimeZone('America/Mexico_City'));
     $message = credentials_telegram_message(credential_documents(0, '', $day), $settings['portal_url']);
-    $message['chat_id'] = $settings['chat_id'];
-    credentials_telegram_send($settings['bot_token'], $message);
+    $chatIds = credentials_telegram_chat_ids($settings['chat_id'] . "\n" . $settings['additional_chat_ids']);
+    if ($chatIds === []) {
+        throw new RuntimeException('No hay chats configurados.');
+    }
+    $failed = false;
+    foreach (credentials_telegram_send_to_chats($settings['bot_token'], $chatIds, $message) as $result) {
+        if ($result['error'] !== null) {
+            fwrite(STDERR, '[RH Telegram] Chat ' . $result['id'] . ': ' . $result['error'] . PHP_EOL);
+            $failed = true;
+        }
+    }
+    exit($failed ? 1 : 0);
 } catch (Throwable $exception) {
     fwrite(STDERR, '[RH Telegram] ' . $exception->getMessage() . PHP_EOL);
     exit(1);

@@ -7,7 +7,7 @@ function credentials_telegram_settings(bool $includeToken = false): array
 {
     $tokenColumn = $includeToken ? ', bot_token' : '';
     $settings = db()->query(
-        "SELECT enabled, chat_id, portal_url, CAST(CASE WHEN bot_token = '' THEN 0 ELSE 1 END AS bit) AS has_token"
+        "SELECT enabled, chat_id, additional_chat_ids, portal_url, CAST(CASE WHEN bot_token = '' THEN 0 ELSE 1 END AS bit) AS has_token"
         . $tokenColumn . ' FROM dbo.rh_credentials_telegram WHERE id = 1'
     )->fetch(PDO::FETCH_ASSOC);
     if (!$settings) {
@@ -47,8 +47,37 @@ function credentials_telegram_message(iterable $documents, string $portalUrl): a
     ];
 }
 
+function credentials_telegram_chat_ids(string $input): array
+{
+    $ids = preg_split('/[\s,;]+/', $input, -1, PREG_SPLIT_NO_EMPTY);
+    foreach ($ids as $id) {
+        if (!preg_match('/\A-?[1-9][0-9]{0,19}\z/', $id)) {
+            throw new InvalidArgumentException('Los IDs de chat deben ser números. Separa cada ID con una coma o un salto de línea.');
+        }
+    }
+    return array_values(array_unique($ids));
+}
+
+function credentials_telegram_send_to_chats(string $token, array $chatIds, array $message): array
+{
+    $results = [];
+    foreach ($chatIds as $id) {
+        try {
+            credentials_telegram_send($token, ['chat_id' => $id] + $message);
+            $error = null;
+        } catch (RuntimeException $exception) {
+            $error = $exception->getMessage();
+        }
+        $results[] = ['id' => $id, 'error' => $error];
+    }
+    return $results;
+}
+
 function credentials_telegram_send(string $token, array $message): void
 {
+    if (!extension_loaded('curl')) {
+        throw new RuntimeException('Falta habilitar cURL en PHP.');
+    }
     $request = curl_init('https://api.telegram.org/bot' . $token . '/sendMessage');
     curl_setopt_array($request, [
         CURLOPT_POST => true,
@@ -62,6 +91,12 @@ function credentials_telegram_send(string $token, array $message): void
     $status = (int)curl_getinfo($request, CURLINFO_RESPONSE_CODE);
     $response = is_string($body) ? json_decode($body, true) : null;
     if ($status !== 200 || empty($response['ok'])) {
-        throw new RuntimeException('Telegram no confirmó el envío (HTTP ' . $status . ').');
+        throw new RuntimeException(match ($status) {
+            0 => 'El servidor de RH no pudo conectarse con Telegram.',
+            400 => 'Telegram rechazó el mensaje. Verifica el ID del chat y que el bot esté agregado.',
+            401, 404 => 'Telegram rechazó el acceso. Verifica el token del bot.',
+            403 => 'Telegram impidió el envío. Verifica que el bot pueda escribir en el chat.',
+            default => 'Telegram no confirmó el envío (HTTP ' . $status . ').',
+        });
     }
 }
