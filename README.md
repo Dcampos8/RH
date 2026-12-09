@@ -107,14 +107,16 @@ El puente usa [`pyzk`](https://github.com/fananimi/pyzk), librería comunitaria 
 
 1. Ejecuta `sql/credentials_telegram.sql` en CHECADOR. La cuenta SQL del portal necesita `SELECT` y `UPDATE` en `dbo.rh_credentials_telegram`, además de los permisos de lectura que ya usa Licencias y aptos en ADMP24.
 2. Crea un bot en Telegram con BotFather. Abre el chat con el bot y pulsa **Iniciar**, o añade el bot al grupo que recibirá el aviso.
-3. En RH, entra como admin y abre **Licencias y aptos → Configurar Telegram**. Captura el token, el ID numérico del chat principal y la URL base de RH. Agrega los IDs adicionales, uno por línea o separados por comas, para que también reciban el aviso diario. Guarda y usa **Enviar prueba al chat principal** para comprobar el envío, incluso con el aviso diario pausado. Deja el token en blanco al editar otros campos para conservar el token guardado.
+3. En RH, entra como admin y abre **Licencias y aptos → Configurar Telegram**. Captura el token y el ID numérico del chat principal. Agrega los IDs adicionales, uno por línea o separados por comas, para que también reciban el aviso diario. Guarda y usa **Probar resumen de las 9:00** para comprobar el mensaje y sus botones, incluso con el aviso diario pausado. Deja el token en blanco al editar otros campos para conservar el token guardado.
 4. Desde la carpeta de RH en el servidor Windows, ejecuta el instalador de la tarea con la ruta al PHP del servidor. Ese PHP debe tener `curl` y `pdo_sqlsrv`, y acceso a SQL Server y a `api.telegram.org`.
 
 ```powershell
 .\sync\install-credentials-telegram-task.ps1 -PhpPath 'C:\xampp\php\php.exe'
 ```
 
-La tarea envía a las 9:00 a. m., hora de Ciudad de México. El resumen usa las vigencias del personal activo y el plazo de 90 días del módulo. Los botones abren el portal con el filtro de Operadores, Taller o Administrativo. Para abrir una URL interna, el dispositivo necesita acceso a la red del portal y la cuenta necesita permiso para Licencias y aptos.
+La tarea `RH_Credentials_Telegram` envía a las 9:00 a. m., hora de Ciudad de México. La tarea `RH_Credentials_Telegram_Responses` escucha las selecciones del bot. Si ya instalaste el aviso, vuelve a aplicar `sql/credentials_telegram.sql` y ejecuta el instalador otra vez para registrar ambas tareas. Usa un bot dedicado al portal, ya que Telegram admite un solo receptor de actualizaciones para ese bot.
+
+En el mensaje, selecciona **Aptos** o **Licencias** y después **Operadores**, **Taller** o **Administrativo**, según los vencimientos disponibles. La lista paginada aparece en el mismo chat y muestra el nombre, el estado y la fecha de vencimiento, sin folios. El resumen usa las vigencias del personal activo y el plazo de 90 días del módulo. Configura únicamente chats autorizados para consultar esos datos.
 
 ## Vacaciones
 

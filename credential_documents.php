@@ -25,7 +25,7 @@ WITH documentos AS (
     SELECT *, ROW_NUMBER() OVER (PARTITION BY id_empleado, tipo ORDER BY vigencia DESC, id_tipo_documento) AS orden
     FROM documentos WHERE tipo IS NOT NULL
 )
-SELECT e.id_empleado, LTRIM(RTRIM(e.nombre)) AS empleado, dep.departamento, tipos.tipo,
+SELECT e.id_empleado, e.tipo_empleado, LTRIM(RTRIM(e.nombre)) AS empleado, dep.departamento, tipos.tipo,
     NULLIF(LTRIM(RTRIM(CASE tipos.tipo WHEN 'licencia' THEN e.licencia ELSE e.apto END)), '') AS folio,
     CASE WHEN tipos.tipo = 'licencia' THEN e.licencia_tipo END AS licencia_tipo,
     CONVERT(char(10), d.vigencia, 23) AS vigencia

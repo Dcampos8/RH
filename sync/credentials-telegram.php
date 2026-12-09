@@ -11,7 +11,7 @@ try {
     if (!$settings['enabled']) {
         exit;
     }
-    $message = credentials_telegram_daily_message($settings['portal_url']);
+    $message = credentials_telegram_daily_message();
     $chatIds = credentials_telegram_chat_ids($settings['chat_id'] . "\n" . $settings['additional_chat_ids']);
     if ($chatIds === []) {
         throw new RuntimeException('No hay chats configurados.');

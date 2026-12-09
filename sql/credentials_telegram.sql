@@ -18,3 +18,7 @@ GO
 IF COL_LENGTH(N'dbo.rh_credentials_telegram', N'additional_chat_ids') IS NULL
     ALTER TABLE dbo.rh_credentials_telegram ADD additional_chat_ids varchar(max) NOT NULL DEFAULT '';
 GO
+
+IF COL_LENGTH(N'dbo.rh_credentials_telegram', N'update_offset') IS NULL
+    ALTER TABLE dbo.rh_credentials_telegram ADD update_offset bigint NOT NULL DEFAULT 0;
+GO

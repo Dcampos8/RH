@@ -26,3 +26,19 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Se
     -RunLevel Limited -Description 'Envia el resumen diario de licencias y aptos por Telegram.' -Force | Out-Null
 
 Write-Host "Tarea $taskName instalada para las 09:00."
+
+$responsesProgram = Join-Path $PSScriptRoot 'credentials-telegram-responses.php'
+$responsesAction = New-ScheduledTaskAction -Execute $php -Argument ('"' + $responsesProgram + '"') -WorkingDirectory $PSScriptRoot
+$responsesTrigger = New-ScheduledTaskTrigger -Daily -At (Get-Date).AddMinutes(1)
+$repetition = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) `
+    -RepetitionDuration (New-TimeSpan -Days 1)
+$responsesTrigger.Repetition = $repetition.Repetition
+$responsesSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
+
+Register-ScheduledTask -TaskName 'RH_Credentials_Telegram_Responses' -Action $responsesAction `
+    -Trigger $responsesTrigger -Settings $responsesSettings `
+    -User $credential.UserName -Password $credential.GetNetworkCredential().Password `
+    -RunLevel Limited -Description 'Atiende las selecciones de licencias y aptos dentro de Telegram.' -Force | Out-Null
+
+Write-Host 'Tarea RH_Credentials_Telegram_Responses instalada.'

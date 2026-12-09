@@ -5,9 +5,9 @@ require_once __DIR__ . '/credential_documents.php';
 
 function credentials_telegram_settings(bool $includeToken = false): array
 {
-    $tokenColumn = $includeToken ? ', bot_token' : '';
+    $tokenColumn = $includeToken ? ', bot_token, update_offset' : '';
     $settings = db()->query(
-        "SELECT enabled, chat_id, additional_chat_ids, portal_url, CAST(CASE WHEN bot_token = '' THEN 0 ELSE 1 END AS bit) AS has_token"
+        "SELECT enabled, chat_id, additional_chat_ids, CAST(CASE WHEN bot_token = '' THEN 0 ELSE 1 END AS bit) AS has_token"
         . $tokenColumn . ' FROM dbo.rh_credentials_telegram WHERE id = 1'
     )->fetch(PDO::FETCH_ASSOC);
     if (!$settings) {
@@ -16,13 +16,17 @@ function credentials_telegram_settings(bool $includeToken = false): array
     return $settings;
 }
 
-function credentials_telegram_daily_message(string $portalUrl): array
+function credentials_telegram_day(): DateTimeImmutable
 {
-    $day = new DateTimeImmutable('today', new DateTimeZone('America/Mexico_City'));
-    return credentials_telegram_message(credential_documents(0, '', $day), $portalUrl);
+    return new DateTimeImmutable('today', new DateTimeZone('America/Mexico_City'));
 }
 
-function credentials_telegram_message(iterable $documents, string $portalUrl): array
+function credentials_telegram_daily_message(): array
+{
+    return credentials_telegram_message(credential_documents(0, '', credentials_telegram_day()));
+}
+
+function credentials_telegram_message(iterable $documents): array
 {
     $counts = [
         'licencia' => ['vencido' => 0, 'proximo' => 0],
@@ -33,23 +37,20 @@ function credentials_telegram_message(iterable $documents, string $portalUrl): a
             ++$counts[$document['tipo']][$document['estado']];
         }
     }
-    $buttons = [];
-    $labels = [3 => 'Operadores', 2 => 'Taller', 1 => 'Administrativo'];
-    foreach (credential_employee_types() as $type => $label) {
-        $buttons[] = ['text' => $labels[$type], 'url' => $portalUrl . '/licencias_aptos.php?empleado_tipo=' . $type];
-    }
-
     return [
         'text' => sprintf(
             "Licencias y aptos médicos\n\nTienes %d licencias vencidas y %d por vencer.\n"
             . "Tienes %d aptos vencidos y %d por vencer.\n\n"
-            . "Por vencer en los próximos 90 días.\nSelecciona tipo de empleado.",
+            . "Por vencer en los próximos 90 días.\nSelecciona qué documentos quieres consultar.",
             $counts['licencia']['vencido'],
             $counts['licencia']['proximo'],
             $counts['apto']['vencido'],
             $counts['apto']['proximo']
         ),
-        'reply_markup' => ['inline_keyboard' => [$buttons]],
+        'reply_markup' => ['inline_keyboard' => [[
+            ['text' => 'Aptos', 'callback_data' => 'rh:apto'],
+            ['text' => 'Licencias', 'callback_data' => 'rh:licencia'],
+        ]]],
     ];
 }
 
@@ -62,6 +63,116 @@ function credentials_telegram_chat_ids(string $input): array
         }
     }
     return array_values(array_unique($ids));
+}
+
+function credentials_telegram_selection(string $data): ?array
+{
+    if ($data === 'rh:resumen') {
+        return credentials_telegram_daily_message();
+    }
+    if (!preg_match('/\Arh:(apto|licencia)(?::([123]):([1-9][0-9]{0,5}))?\z/', $data, $selection)) {
+        return null;
+    }
+
+    $document = $selection[1];
+    $employeeType = (int)($selection[2] ?? 0);
+    $page = (int)($selection[3] ?? 1);
+    $documents = credential_documents($employeeType, '', credentials_telegram_day());
+    return credentials_telegram_list($documents, $document, $employeeType, $page);
+}
+
+function credentials_telegram_list(iterable $documents, string $document, int $employeeType, int $page): array
+{
+    $title = ['apto' => 'Aptos médicos', 'licencia' => 'Licencias'][$document];
+    $labels = array_intersect_key([3 => 'Operadores', 2 => 'Taller', 1 => 'Administrativo'], credential_employee_types());
+    $statuses = ['vencido' => 'Vencido', 'proximo' => 'Por vencer'];
+    $available = [];
+    $rows = [];
+    foreach ($documents as $row) {
+        $type = (int)$row['tipo_empleado'];
+        if ($row['tipo'] !== $document || !isset($labels[$type], $statuses[$row['estado']])) {
+            continue;
+        }
+        $available[$type] = true;
+        if ($type === $employeeType) {
+            $rows[] = $row;
+        }
+    }
+
+    $buttons = [];
+    $back = ['text' => 'Volver al resumen', 'callback_data' => 'rh:resumen'];
+    if ($employeeType === 0) {
+        $types = [];
+        foreach (array_intersect_key($labels, $available) as $type => $label) {
+            $types[] = ['text' => $label, 'callback_data' => "rh:$document:$type:1"];
+        }
+        if ($types !== []) {
+            $buttons[] = $types;
+        }
+        $text = $title . "\n\n" . ($types === [] ? 'No hay vencimientos por mostrar.' : 'Selecciona tipo de empleado.');
+    } else {
+        $pageSize = 12;
+        $total = count($rows);
+        $lastPage = max(1, (int)ceil($total / $pageSize));
+        $page = min($page, $lastPage);
+        $text = $title . ' · ' . $labels[$employeeType] . "\n\n";
+        if ($total === 0) {
+            $text .= 'No hay vencimientos por mostrar.';
+        } else {
+            $lines = [];
+            foreach (array_slice($rows, ($page - 1) * $pageSize, $pageSize) as $row) {
+                $name = preg_replace('/\s+/u', ' ', (string)$row['empleado']) ?? '';
+                $name = preg_replace('/\A(.{100}).+\z/u', '$1…', $name) ?? '';
+                $date = implode('/', array_reverse(explode('-', $row['vigencia'])));
+                $lines[] = '• ' . $name . ' · ' . $statuses[$row['estado']] . ' · ' . $date;
+            }
+            $text .= implode("\n", $lines);
+            if ($lastPage > 1) {
+                $text .= "\n\nPágina $page de $lastPage";
+                $navigation = [];
+                if ($page > 1) {
+                    $navigation[] = ['text' => 'Anterior', 'callback_data' => "rh:$document:$employeeType:" . ($page - 1)];
+                }
+                if ($page < $lastPage) {
+                    $navigation[] = ['text' => 'Siguiente', 'callback_data' => "rh:$document:$employeeType:" . ($page + 1)];
+                }
+                $buttons[] = $navigation;
+            }
+        }
+        $buttons[] = [['text' => 'Cambiar tipo de empleado', 'callback_data' => "rh:$document"]];
+    }
+    $buttons[] = [$back];
+    return ['text' => $text, 'reply_markup' => ['inline_keyboard' => $buttons]];
+}
+
+function credentials_telegram_handle_selection(string $token, array $chatIds, array $callback): void
+{
+    $id = $callback['id'];
+    $chatId = (string)($callback['message']['chat']['id'] ?? '');
+    $messageId = $callback['message']['message_id'] ?? null;
+    try {
+        if (!in_array($chatId, $chatIds, true) || $messageId === null) {
+            credentials_telegram_request($token, 'answerCallbackQuery', [
+                'callback_query_id' => $id,
+                'text' => 'Este chat no está configurado para consultar RH.',
+            ]);
+            return;
+        }
+        // Telegram can expire an acknowledgment before the bot receives the update.
+        try {
+            credentials_telegram_request($token, 'answerCallbackQuery', ['callback_query_id' => $id]);
+        } catch (RuntimeException $exception) {
+            error_log('[RH Telegram] ' . $exception->getMessage());
+        }
+        $message = credentials_telegram_selection((string)($callback['data'] ?? ''));
+        if ($message !== null) {
+            credentials_telegram_request($token, 'editMessageText', [
+                'chat_id' => $chatId, 'message_id' => $messageId,
+            ] + $message);
+        }
+    } catch (Throwable $exception) {
+        error_log('[RH Telegram] ' . $exception->getMessage());
+    }
 }
 
 function credentials_telegram_send_to_chats(string $token, array $chatIds, array $message): array
@@ -81,22 +192,31 @@ function credentials_telegram_send_to_chats(string $token, array $chatIds, array
 
 function credentials_telegram_send(string $token, array $message): void
 {
+    credentials_telegram_request($token, 'sendMessage', ['protect_content' => true] + $message);
+}
+
+function credentials_telegram_request(string $token, string $method, array $payload): mixed
+{
     if (!extension_loaded('curl')) {
         throw new RuntimeException('Falta habilitar cURL en PHP.');
     }
-    $request = curl_init('https://api.telegram.org/bot' . $token . '/sendMessage');
+    $request = curl_init('https://api.telegram.org/bot' . $token . '/' . $method);
     curl_setopt_array($request, [
         CURLOPT_POST => true,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-        CURLOPT_POSTFIELDS => json_encode($message, JSON_THROW_ON_ERROR),
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR),
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 20,
+        CURLOPT_TIMEOUT => 20 + (int)($payload['timeout'] ?? 0),
     ]);
     $body = curl_exec($request);
     $status = (int)curl_getinfo($request, CURLINFO_RESPONSE_CODE);
     $response = is_string($body) ? json_decode($body, true) : null;
     if ($status !== 200 || empty($response['ok'])) {
+        if ($method === 'editMessageText' && $status === 400
+            && str_contains((string)($response['description'] ?? ''), 'message is not modified')) {
+            return null;
+        }
         throw new RuntimeException(match ($status) {
             0 => 'El servidor de RH no pudo conectarse con Telegram.',
             400 => 'Telegram rechazó el mensaje. Verifica el ID del chat y que el bot esté agregado.',
@@ -105,4 +225,5 @@ function credentials_telegram_send(string $token, array $message): void
             default => 'Telegram no confirmó el envío (HTTP ' . $status . ').',
         });
     }
+    return $response['result'];
 }

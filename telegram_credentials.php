@@ -28,7 +28,7 @@ try {
                     throw new RuntimeException('Primero guarda el token y el ID del chat principal.');
                 }
                 $message = $action === 'test_summary'
-                    ? credentials_telegram_daily_message($saved['portal_url'])
+                    ? credentials_telegram_daily_message()
                     : ['text' => 'Mensaje de prueba de RH · Licencias y aptos médicos.'];
                 credentials_telegram_send($saved['bot_token'], ['chat_id' => $saved['chat_id']] + $message);
                 $_SESSION['credentials_telegram_test'] = [
@@ -52,17 +52,11 @@ try {
         $token = trim((string)($_POST['bot_token'] ?? ''));
         $chatId = trim((string)($_POST['chat_id'] ?? ''));
         $additionalInput = trim((string)($_POST['additional_chat_ids'] ?? ''));
-        $portalUrl = rtrim(trim((string)($_POST['portal_url'] ?? '')), '/');
         $enabled = isset($_POST['enabled']);
-        $parts = parse_url($portalUrl);
         if ($token !== '' && (strlen($token) > 255 || !preg_match('/\A[0-9]+:[A-Za-z0-9_-]+\z/', $token))) {
             $error = 'El token del bot no tiene el formato esperado.';
         } elseif (!preg_match('/\A-?[1-9][0-9]{0,19}\z/', $chatId)) {
             $error = 'Escribe el ID numérico del chat principal de Telegram.';
-        } elseif (strlen($portalUrl) > 2048 || !filter_var($portalUrl, FILTER_VALIDATE_URL)
-            || !in_array($parts['scheme'] ?? '', ['http', 'https'], true)
-            || isset($parts['query']) || isset($parts['fragment']) || isset($parts['user']) || isset($parts['pass'])) {
-            $error = 'Escribe la URL base de RH con http o https, sin parámetros.';
         } elseif ($enabled && $token === '' && !$settings['has_token']) {
             $error = 'Guarda el token del bot antes de activar el aviso.';
         }
@@ -76,10 +70,11 @@ try {
         }
         if ($error === '') {
             $stmt = db()->prepare(
-                "UPDATE dbo.rh_credentials_telegram SET enabled = ?, chat_id = ?, additional_chat_ids = ?, portal_url = ?,
+                "UPDATE dbo.rh_credentials_telegram SET enabled = ?, chat_id = ?, additional_chat_ids = ?,
+                    update_offset = CASE WHEN NULLIF(?, '') IS NOT NULL THEN 0 ELSE update_offset END,
                     bot_token = COALESCE(NULLIF(?, ''), bot_token) WHERE id = 1"
             );
-            $stmt->execute([(int)$enabled, $chatId, implode("\n", $additionalIds), $portalUrl, $token]);
+            $stmt->execute([(int)$enabled, $chatId, implode("\n", $additionalIds), $token, $token]);
             header('Location: telegram_credentials.php?guardado=1', true, 303);
             exit;
         }
@@ -87,7 +82,6 @@ try {
             'enabled' => $enabled,
             'chat_id' => $chatId,
             'additional_chat_ids' => $additionalInput,
-            'portal_url' => $portalUrl,
         ]);
     }
 } catch (Throwable $exception) {
@@ -116,10 +110,6 @@ try {
                 <label>Token del bot
                     <input type="password" name="bot_token" maxlength="255" autocomplete="new-password"
                         placeholder="<?=$settings['has_token'] ? 'Token guardado' : ''?>">
-                </label>
-                <label>URL base de RH
-                    <input type="url" name="portal_url" maxlength="2048" required
-                        placeholder="http://192.168.10.38:8080/rh/" value="<?=h($settings['portal_url'])?>">
                 </label>
             </div>
             <fieldset class="telegram-destinations">
