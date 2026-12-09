@@ -11,8 +11,7 @@ try {
     if (!$settings['enabled']) {
         exit;
     }
-    $day = new DateTimeImmutable('today', new DateTimeZone('America/Mexico_City'));
-    $message = credentials_telegram_message(credential_documents(0, '', $day), $settings['portal_url']);
+    $message = credentials_telegram_daily_message($settings['portal_url']);
     $chatIds = credentials_telegram_chat_ids($settings['chat_id'] . "\n" . $settings['additional_chat_ids']);
     if ($chatIds === []) {
         throw new RuntimeException('No hay chats configurados.');

@@ -20,17 +20,29 @@ try {
             http_response_code(400);
             exit('Solicitud no válida.');
         }
-        if (($_POST['action'] ?? '') === 'test') {
+        $action = $_POST['action'] ?? '';
+        if (in_array($action, ['test', 'test_summary'], true)) {
             $saved = credentials_telegram_settings(true);
             try {
                 if ($saved['bot_token'] === '' || $saved['chat_id'] === '') {
                     throw new RuntimeException('Primero guarda el token y el ID del chat principal.');
                 }
-                credentials_telegram_send($saved['bot_token'], [
-                    'chat_id' => $saved['chat_id'],
-                    'text' => 'Mensaje de prueba de RH · Licencias y aptos médicos.',
-                ]);
-                $_SESSION['credentials_telegram_test'] = ['ok' => true, 'message' => 'Mensaje de prueba enviado al chat principal.'];
+                $message = $action === 'test_summary'
+                    ? credentials_telegram_daily_message($saved['portal_url'])
+                    : ['text' => 'Mensaje de prueba de RH · Licencias y aptos médicos.'];
+                credentials_telegram_send($saved['bot_token'], ['chat_id' => $saved['chat_id']] + $message);
+                $_SESSION['credentials_telegram_test'] = [
+                    'ok' => true,
+                    'message' => $action === 'test_summary'
+                        ? 'Resumen diario enviado al chat principal.'
+                        : 'Mensaje de prueba enviado al chat principal.',
+                ];
+            } catch (PDOException $exception) {
+                error_log('[RH Telegram] ' . $exception->getMessage());
+                $_SESSION['credentials_telegram_test'] = [
+                    'ok' => false,
+                    'message' => 'No se pudieron consultar las vigencias para preparar el resumen.',
+                ];
             } catch (RuntimeException $exception) {
                 $_SESSION['credentials_telegram_test'] = ['ok' => false, 'message' => $exception->getMessage()];
             }
@@ -136,10 +148,13 @@ try {
         <form method="post" action="telegram_credentials.php" class="telegram-test">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
             <div>
-                <h2 id="telegram-test-title">Mensaje de prueba</h2>
-                <p class="telegram-description">Se envía solo al chat principal guardado.</p>
+                <h2 id="telegram-test-title">Pruebas de envío</h2>
+                <p class="telegram-description">Ambos envíos usan el chat principal guardado.</p>
             </div>
-            <button class="button-secondary" type="submit" name="action" value="test">Enviar prueba</button>
+            <div class="telegram-test-buttons">
+                <button class="button-secondary" type="submit" name="action" value="test">Enviar prueba</button>
+                <button type="submit" name="action" value="test_summary">Probar resumen de las 9:00</button>
+            </div>
         </form>
         <?php if ($testResult !== null): ?>
         <p class="<?=$testResult['ok'] ? 'telegram-feedback' : 'error'?>" role="<?=$testResult['ok'] ? 'status' : 'alert'?>"><?=h($testResult['message'])?></p>

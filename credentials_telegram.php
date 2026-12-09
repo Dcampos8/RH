@@ -16,6 +16,12 @@ function credentials_telegram_settings(bool $includeToken = false): array
     return $settings;
 }
 
+function credentials_telegram_daily_message(string $portalUrl): array
+{
+    $day = new DateTimeImmutable('today', new DateTimeZone('America/Mexico_City'));
+    return credentials_telegram_message(credential_documents(0, '', $day), $portalUrl);
+}
+
 function credentials_telegram_message(iterable $documents, string $portalUrl): array
 {
     $counts = [
