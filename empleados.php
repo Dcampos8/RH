@@ -275,7 +275,25 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Empleados · Checador</title>
 <style>body{font:15px system-ui;background:#f3f5f8;color:#17202a;margin:0}main{width:auto;max-width:none;box-sizing:border-box;margin:24px 0;padding:0 24px}.card{background:#fff;border:1px solid #dce2e9;border-radius:12px;padding:20px;margin:18px 0}form{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{display:grid;gap:6px}input,select,button,a{font:inherit;padding:9px 12px;border:1px solid #bcc7d3;border-radius:7px}button,a{background:#173b67;color:#fff;text-decoration:none;border:0;cursor:pointer}.btn-export{background:#1e6b3b}.error{color:#a32323}.ok{color:#277341}.hint{font-size:13px;color:#637083}.credential{font-size:20px;font-weight:700;letter-spacing:2px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #e5e9ee;vertical-align:middle}th{white-space:nowrap;background:#edf2f7}.toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.toolbar label{flex:1;min-width:220px}.toolbar input{width:100%;box-sizing:border-box}.toolbar select{min-width:170px}.stats{display:flex;gap:22px;flex-wrap:wrap}.stats b{font-size:19px}.row-status{display:flex;gap:7px;align-items:center}.row-status select{min-width:120px}.employee-row.inactive{background:#fafafa;color:#697586}.select-cell{width:36px}.select-cell input{min-height:auto}.bulk-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.bulk-form label{min-width:200px}.badge{display:inline-block;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700}.badge-active{background:#e5f5ec;color:#197444}.badge-inactive{background:#f0f1f3;color:#616b78}.empty-state{padding:18px;text-align:center;color:#637083}</style>
-<link rel="stylesheet" href="assets/app.css"><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head>
+<link rel="stylesheet" href="assets/app.css"><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any">
+<style>
+.portal-page .employee-table th:has(.employee-sort) { padding: 0; }
+.portal-page .employee-table th button.employee-sort {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 9px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    transform: none;
+}
+.portal-page .employee-table th button.employee-sort:hover { background: #dce6f3; }
+.employee-sort span { margin-inline-start: 4px; }
+</style></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('checador'); ?>
 <h1>Empleados del checador</h1><p><a href="index.php">Volver al reporte</a><?php if (has_permission('schedule_view')): ?> · <a href="horarios.php">Asignar horarios</a><?php endif; ?></p>
@@ -285,11 +303,18 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <section class="card stats"><div><b id="total-count"><?=$totalEmployees?></b><br>personal</div><div><b id="active-count"><?=$activeEmployees?></b><br>activos</div><div><b id="inactive-count"><?=$inactiveEmployees?></b><br>inactivos</div><div><b id="shown-count"><?=$totalEmployees?></b><br>mostrados</div></section>
 <section class="card"><div class="toolbar"><label>Buscar por nómina, código o nombre<input id="employee-search" type="search" placeholder="Escribe para filtrar…" autocomplete="off"></label><label>Mostrar<select id="status-filter"><option value="all">Todos los estatus</option><option value="1" selected>Solo activos</option><option value="0">Solo inactivos</option></select></label><button type="button" id="clear-filters">Limpiar filtros</button><button type="button" id="export-xls" class="btn-export">Exportar a Excel (.xls)</button></div></section>
 <?php if ($canManageEmployees): ?><section class="card"><form id="bulk-form" class="bulk-form" method="post" onsubmit="return confirmBulkStatus(this)"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="bulk_status"><label>Cambiar estatus de seleccionados<select name="bulk_status" required><option value="">Elige estatus</option><option value="1">Activo</option><option value="0">Inactivo</option></select></label><button>Aplicar a seleccionados</button><button type="button" id="select-visible">Seleccionar visibles</button><button type="button" id="clear-selection">Quitar selección</button><span class="hint" id="selection-count">0 seleccionados</span></form></section><?php endif; ?>
-<section class="card scroll"><h2>Personal de CHECADOR</h2><table><thead><tr><?php if ($canManageEmployees): ?><th class="select-cell">Sel.</th><?php endif; ?><th>Nómina / emp_pin</th><th>Código / emp_code</th><th>Nombre</th><th>Departamento</th><th>Estado</th><?php if ($canManageEmployees): ?><th>Acción</th><?php endif; ?></tr></thead><tbody id="employee-list">
+<section class="card scroll"><h2>Personal de CHECADOR</h2>
+<table class="employee-table"><thead><tr>
+<?php if ($canManageEmployees): ?><th scope="col" class="select-cell"><button type="button" class="employee-sort" aria-label="Ordenar por selección">Sel.<span aria-hidden="true">↕</span></button></th><?php endif; ?>
+<?php foreach (['Nómina / emp_pin', 'Código / emp_code', 'Nombre', 'Departamento', 'Estado'] as $heading): ?>
+<th scope="col"><button type="button" class="employee-sort"><?=h($heading)?><span aria-hidden="true">↕</span></button></th>
+<?php endforeach; ?>
+<?php if ($canManageEmployees): ?><th scope="col">Acción</th><?php endif; ?>
+</tr></thead><tbody id="employee-list">
 <?php foreach ($employees as $employee): $active = (int)$employee['emp_active'] === 1; $employeeName = trim($employee['emp_firstname'] . ' ' . $employee['emp_lastname']); ?>
 <tr class="employee-row<?=$active ? '' : ' inactive'?>" data-status="<?=$active ? '1' : '0'?>" data-search="<?=h($employee['emp_pin'] . ' ' . $employee['emp_code'] . ' ' . $employeeName)?>">
 <?php if ($canManageEmployees): ?><td class="select-cell"><input class="employee-select" type="checkbox" name="employee_ids[]" value="<?=h($employee['id'])?>" form="bulk-form" aria-label="Seleccionar <?=h($employeeName)?>"></td><?php endif; ?>
-<td><?=h($employee['emp_pin'])?></td><td><?=h($employee['emp_code'])?></td><td><?=h($employeeName)?></td><td>
+<td><?=h($employee['emp_pin'])?></td><td><?=h($employee['emp_code'])?></td><td><?=h($employeeName)?></td><td data-sort-value="<?=h($employee['department_id'] !== null ? $employee['dept_name'] : 'Sin departamento')?>">
 <?php if ($employee['department_id'] !== null): ?>
     <?=h($employee['dept_name'])?>
 <?php elseif ($canManageEmployees && $departments): ?>
@@ -313,6 +338,27 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 </tbody></table></section>
 </main><script>
 const rows=[...document.querySelectorAll('.employee-row')], searchBox=document.getElementById('employee-search'), statusFilter=document.getElementById('status-filter');
+const sortButtons = document.querySelectorAll('.employee-sort');
+const employeeCollator = new Intl.Collator('es-MX', { numeric: true, sensitivity: 'base' });
+const noResults = document.getElementById('no-results');
+sortButtons.forEach(button => button.addEventListener('click', () => {
+    const header = button.closest('th');
+    const direction = header.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+    const values = rows.map(row => {
+        const cell = row.cells[header.cellIndex];
+        const checkbox = cell.querySelector('.employee-select');
+        const value = checkbox ? String(Number(checkbox.checked)) : (cell.dataset.sortValue ?? cell.textContent.trim());
+        return { row, value };
+    });
+    values.sort((a, b) => employeeCollator.compare(a.value, b.value) * (direction === 'ascending' ? 1 : -1));
+    noResults.before(...values.map(entry => entry.row));
+    sortButtons.forEach(sortButton => {
+        sortButton.closest('th').removeAttribute('aria-sort');
+        sortButton.querySelector('span').textContent = '↕';
+    });
+    header.setAttribute('aria-sort', direction);
+    button.querySelector('span').textContent = direction === 'ascending' ? '↑' : '↓';
+}));
 const normalizeText=value=>value.toLocaleLowerCase('es-MX').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function applyEmployeeFilters(){const query=normalizeText(searchBox.value.trim()),status=statusFilter.value;let shown=0;for(const row of rows){const visible=normalizeText(row.dataset.search).includes(query)&&(status==='all'||row.dataset.status===status);row.hidden=!visible;if(!visible){const checkbox=row.querySelector('.employee-select');if(checkbox)checkbox.checked=false;}if(visible)shown++;}document.getElementById('shown-count').textContent=shown;document.getElementById('no-results').hidden=shown!==0;updateSelectionCount();}
 function updateSelectionCount(){const checks=[...document.querySelectorAll('.employee-select')];const selected=checks.filter(check=>check.checked).length;const counter=document.getElementById('selection-count');if(counter)counter.textContent=selected+' seleccionados';}
