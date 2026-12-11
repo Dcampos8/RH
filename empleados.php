@@ -6,6 +6,7 @@ require_once __DIR__ . '/branding.php';
 require_permission('employee_view');
 
 $canManageEmployees = has_permission('employee_create');
+$canShareEmployeeCodes = is_admin_user();
 $pdo = db();
 $branding = branding_settings($pdo);
 $error = '';
@@ -293,6 +294,7 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 }
 .portal-page .employee-table th button.employee-sort:hover { background: #dce6f3; }
 .employee-sort span { margin-inline-start: 4px; }
+.portal-page .employee-whatsapp-dialog { width: min(480px, calc(100% - 24px)); box-sizing: border-box; }
 </style></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('checador'); ?>
@@ -332,11 +334,76 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
     Sin departamento
 <?php endif; ?>
 </td><td><span class="badge <?=$active ? 'badge-active' : 'badge-inactive'?>"><?=$active ? 'Activo' : 'Inactivo'?></span></td>
-<?php if ($canManageEmployees): ?><td><form class="row-status" method="post" onsubmit="return confirm('¿Guardar el nuevo estatus de este empleado?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="row_status"><input type="hidden" name="employee_id" value="<?=h($employee['id'])?>"><select name="emp_active" aria-label="Estatus de <?=h($employeeName)?>"><option value="1" <?=$active ? 'selected' : ''?>>Activo</option><option value="0" <?=!$active ? 'selected' : ''?>>Inactivo</option></select><button>Guardar</button></form></td><?php endif; ?></tr>
+<?php if ($canManageEmployees): ?><td><form class="row-status" method="post" onsubmit="return confirm('¿Guardar el nuevo estatus de este empleado?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="row_status"><input type="hidden" name="employee_id" value="<?=h($employee['id'])?>"><select name="emp_active" aria-label="Estatus de <?=h($employeeName)?>"><option value="1" <?=$active ? 'selected' : ''?>>Activo</option><option value="0" <?=!$active ? 'selected' : ''?>>Inactivo</option></select><button>Guardar</button>
+<?php if ($canShareEmployeeCodes): ?>
+<button type="button" class="employee-whatsapp" aria-label="Compartir por WhatsApp con <?=h($employeeName)?>" data-employee-name="<?=h($employeeName)?>" data-pin="<?=h($employee['emp_pin'])?>" data-code="<?=h($employee['emp_code'])?>">WhatsApp</button>
+<?php endif; ?>
+</form></td><?php endif; ?></tr>
 <?php endforeach; ?>
 <tr id="no-results" hidden><td colspan="<?= $canManageEmployees ? 7 : 5 ?>" class="empty-state">No hay empleados que coincidan con la búsqueda.</td></tr>
 </tbody></table></section>
+<?php if ($canShareEmployeeCodes): ?>
+<dialog class="card edit-dialog employee-whatsapp-dialog" id="employee-whatsapp-dialog" aria-labelledby="employee-whatsapp-title">
+    <div class="edit-dialog-header">
+        <h2 id="employee-whatsapp-title">Compartir por WhatsApp</h2>
+        <form method="dialog"><button type="submit">Cerrar</button></form>
+    </div>
+    <p id="employee-whatsapp-name"></p>
+    <form id="employee-whatsapp-form" method="dialog">
+        <label>Número de WhatsApp
+            <input id="employee-whatsapp-phone" type="tel" required autofocus aria-describedby="employee-whatsapp-hint">
+        </label>
+        <button type="submit">Abrir WhatsApp</button>
+    </form>
+    <p id="employee-whatsapp-hint" class="hint">Para México, captura 10 dígitos. Para otros países, incluye el signo + y el código de país.</p>
+</dialog>
+<?php endif; ?>
 </main><script>
+const whatsappDialog = document.getElementById('employee-whatsapp-dialog');
+if (whatsappDialog) {
+    const whatsappForm = document.getElementById('employee-whatsapp-form');
+    const phoneInput = document.getElementById('employee-whatsapp-phone');
+    const employeeLabel = document.getElementById('employee-whatsapp-name');
+    let employee;
+
+    document.querySelectorAll('.employee-whatsapp').forEach(button => button.addEventListener('click', () => {
+        employee = button.dataset;
+        employeeLabel.textContent = employee.employeeName;
+        whatsappForm.reset();
+        phoneInput.setCustomValidity('');
+        whatsappDialog.showModal();
+        phoneInput.focus();
+    }));
+    phoneInput.addEventListener('input', () => phoneInput.setCustomValidity(''));
+    whatsappForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const input = phoneInput.value.trim().replace(/[\s().-]/g, '');
+        const phone = /^\d{10}$/.test(input) ? '52' + input : input.slice(1);
+        const international = /^\+[1-9]\d{6,14}$/.test(input) && (!phone.startsWith('52') || phone.length === 12);
+        if (!/^\d{10}$/.test(input) && !international) {
+            phoneInput.setCustomValidity('Captura 10 dígitos para México o el número completo con + y código de país.');
+            phoneInput.reportValidity();
+            return;
+        }
+
+        const message = [
+            'TE MANDO TU USUARIO DEL CHECADOR',
+            `EMPLEADO: ${employee.employeeName}`,
+            `NÚMERO DE NÓMINA: ${employee.pin}`,
+            `CÓDIGO: ${employee.code}`,
+            '',
+            'TE EXPLICO EL PROCESO:',
+            '',
+            '1. INTRODUCES TU NUMERO DE NOMINA (4 DIGITOS) PRESIONAS OK.',
+            '2. SEGUIDO A ESTO INTRODUCES TU CODIGO (4 DIGITOS) Y PRESIONAS OK.',
+            '',
+            'ESTO APLICARA A PARTIR DE EL DIA DE HOY DE FAVOR CUALQUIER DUDA TE DIRIJES CONMIGO',
+        ].join('\n');
+        window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
+        whatsappDialog.close();
+    });
+}
+
 const rows=[...document.querySelectorAll('.employee-row')], searchBox=document.getElementById('employee-search'), statusFilter=document.getElementById('status-filter');
 const sortButtons = document.querySelectorAll('.employee-sort');
 const employeeCollator = new Intl.Collator('es-MX', { numeric: true, sensitivity: 'base' });
