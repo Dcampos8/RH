@@ -11,6 +11,32 @@ $pdo = db();
 $branding = branding_settings($pdo);
 $error = '';
 $notice = '';
+$whatsappDraft = null;
+$whatsappTemplate = <<<'MESSAGE'
+TE MANDO TU USUARIO DEL CHECADOR
+EMPLEADO: {nombre}
+NÚMERO DE NÓMINA: {emp_pin}
+CÓDIGO: {emp_code}
+
+TE EXPLICO EL PROCESO:
+
+1. INTRODUCES TU NUMERO DE NOMINA (4 DIGITOS) PRESIONAS OK.
+2. SEGUIDO A ESTO INTRODUCES TU CODIGO (4 DIGITOS) Y PRESIONAS OK.
+
+ESTO APLICARA A PARTIR DE EL DIA DE HOY DE FAVOR CUALQUIER DUDA TE DIRIJES CONMIGO
+MESSAGE;
+$whatsappSettingsReady = false;
+if ($canShareEmployeeCodes) {
+    try {
+        $settings = $pdo->query('SELECT message_template FROM dbo.rh_employee_whatsapp WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        if ($settings) {
+            $whatsappSettingsReady = true;
+            $whatsappTemplate = $settings['message_template'] ?? $whatsappTemplate;
+        }
+    } catch (PDOException $exception) {
+        // The default message stays available before the settings migration.
+    }
+}
 $created = $_SESSION['employee_created'] ?? null;
 unset($_SESSION['employee_created']);
 
@@ -117,6 +143,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? '');
         try {
+            if ($action === 'save_whatsapp_template') {
+                require_admin();
+                $template = $whatsappDraft = trim(str_replace(["\r\n", "\r"], "\n", (string)($_POST['message_template'] ?? '')));
+                if (!$whatsappSettingsReady) {
+                    throw new InvalidArgumentException('La configuración de WhatsApp requiere aplicar sql/employee_whatsapp.sql.');
+                }
+                if (!preg_match('/\A.{1,1000}\z/us', $template)) {
+                    throw new InvalidArgumentException('El mensaje debe tener entre 1 y 1000 caracteres.');
+                }
+                foreach (['{nombre}', '{emp_pin}', '{emp_code}'] as $field) {
+                    if (!str_contains($template, $field)) {
+                        throw new InvalidArgumentException('Incluye {nombre}, {emp_pin} y {emp_code} en el mensaje.');
+                    }
+                }
+                $update = $pdo->prepare('UPDATE dbo.rh_employee_whatsapp SET message_template = ? WHERE id = 1');
+                $update->execute([$template]);
+                header('Location: empleados.php?mensaje_whatsapp=1#whatsapp-template-editor', true, 303);
+                exit;
+            }
+
             $departmentId = null;
             if ($action === 'row_department' || ($action === 'create' && ($_POST['emp_dept'] ?? '') !== '')) {
                 $departmentId = filter_var($_POST['emp_dept'] ?? null, FILTER_VALIDATE_INT);
@@ -223,6 +269,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 if (isset($_GET['estado'])) $notice = 'Estatus del empleado actualizado.';
 if (isset($_GET['departamento'])) $notice = 'Departamento asignado.';
 if (isset($_GET['actualizados'])) $notice = (int)$_GET['actualizados'] . ' empleados actualizados.';
+if ($canShareEmployeeCodes && isset($_GET['mensaje_whatsapp'])) $notice = 'Mensaje de WhatsApp guardado.';
 
 try {
     $employees = $pdo->query('SELECT e.id, e.emp_pin, e.emp_code, e.emp_firstname, e.emp_lastname, e.emp_active, d.id AS department_id, d.dept_name FROM dbo.hr_employee e LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept ORDER BY e.emp_firstname, e.emp_lastname')->fetchAll(PDO::FETCH_ASSOC);
@@ -295,6 +342,9 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 .portal-page .employee-table th button.employee-sort:hover { background: #dce6f3; }
 .employee-sort span { margin-inline-start: 4px; }
 .portal-page .employee-whatsapp-dialog { width: min(480px, calc(100% - 24px)); box-sizing: border-box; }
+#whatsapp-template-editor form { display: grid; }
+#whatsapp-template-editor textarea { width: 100%; box-sizing: border-box; }
+#whatsapp-template-editor button { justify-self: start; }
 </style></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('checador'); ?>
@@ -305,6 +355,23 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <section class="card stats"><div><b id="total-count"><?=$totalEmployees?></b><br>personal</div><div><b id="active-count"><?=$activeEmployees?></b><br>activos</div><div><b id="inactive-count"><?=$inactiveEmployees?></b><br>inactivos</div><div><b id="shown-count"><?=$totalEmployees?></b><br>mostrados</div></section>
 <section class="card"><div class="toolbar"><label>Buscar por nómina, código o nombre<input id="employee-search" type="search" placeholder="Escribe para filtrar…" autocomplete="off"></label><label>Mostrar<select id="status-filter"><option value="all">Todos los estatus</option><option value="1" selected>Solo activos</option><option value="0">Solo inactivos</option></select></label><button type="button" id="clear-filters">Limpiar filtros</button><button type="button" id="export-xls" class="btn-export">Exportar a Excel (.xls)</button></div></section>
 <?php if ($canManageEmployees): ?><section class="card"><form id="bulk-form" class="bulk-form" method="post" onsubmit="return confirmBulkStatus(this)"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="bulk_status"><label>Cambiar estatus de seleccionados<select name="bulk_status" required><option value="">Elige estatus</option><option value="1">Activo</option><option value="0">Inactivo</option></select></label><button>Aplicar a seleccionados</button><button type="button" id="select-visible">Seleccionar visibles</button><button type="button" id="clear-selection">Quitar selección</button><span class="hint" id="selection-count">0 seleccionados</span></form></section><?php endif; ?>
+<?php if ($canShareEmployeeCodes): ?>
+<details class="card" id="whatsapp-template-editor"<?= $whatsappDraft !== null || isset($_GET['mensaje_whatsapp']) ? ' open' : '' ?>>
+    <summary>Editar mensaje general de WhatsApp</summary>
+    <?php if (!$whatsappSettingsReady): ?>
+    <p class="hint">Aplica <code>sql/employee_whatsapp.sql</code> para habilitar el guardado.</p>
+    <?php endif; ?>
+    <form method="post" action="empleados.php#whatsapp-template-editor">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="save_whatsapp_template">
+        <label>Mensaje para todos los empleados
+            <textarea name="message_template" rows="11" maxlength="1000" required aria-describedby="whatsapp-template-hint"><?=h($whatsappDraft ?? $whatsappTemplate)?></textarea>
+        </label>
+        <p class="hint" id="whatsapp-template-hint">Incluye <code>{nombre}</code>, <code>{emp_pin}</code> y <code>{emp_code}</code> donde quieras insertar los datos del empleado.</p>
+        <button type="submit"<?= $whatsappSettingsReady ? '' : ' disabled' ?>>Guardar mensaje</button>
+    </form>
+</details>
+<?php endif; ?>
 <section class="card scroll"><h2>Personal de CHECADOR</h2>
 <table class="employee-table"><thead><tr>
 <?php if ($canManageEmployees): ?><th scope="col" class="select-cell"><button type="button" class="employee-sort" aria-label="Ordenar por selección">Sel.<span aria-hidden="true">↕</span></button></th><?php endif; ?>
@@ -343,7 +410,7 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <tr id="no-results" hidden><td colspan="<?= $canManageEmployees ? 7 : 5 ?>" class="empty-state">No hay empleados que coincidan con la búsqueda.</td></tr>
 </tbody></table></section>
 <?php if ($canShareEmployeeCodes): ?>
-<dialog class="card edit-dialog employee-whatsapp-dialog" id="employee-whatsapp-dialog" aria-labelledby="employee-whatsapp-title">
+<dialog class="card edit-dialog employee-whatsapp-dialog" id="employee-whatsapp-dialog" aria-labelledby="employee-whatsapp-title" data-message="<?=h($whatsappTemplate)?>">
     <div class="edit-dialog-header">
         <h2 id="employee-whatsapp-title">Compartir por WhatsApp</h2>
         <form method="dialog"><button type="submit">Cerrar</button></form>
@@ -386,19 +453,8 @@ if (whatsappDialog) {
             return;
         }
 
-        const message = [
-            'TE MANDO TU USUARIO DEL CHECADOR',
-            `EMPLEADO: ${employee.employeeName}`,
-            `NÚMERO DE NÓMINA: ${employee.pin}`,
-            `CÓDIGO: ${employee.code}`,
-            '',
-            'TE EXPLICO EL PROCESO:',
-            '',
-            '1. INTRODUCES TU NUMERO DE NOMINA (4 DIGITOS) PRESIONAS OK.',
-            '2. SEGUIDO A ESTO INTRODUCES TU CODIGO (4 DIGITOS) Y PRESIONAS OK.',
-            '',
-            'ESTO APLICARA A PARTIR DE EL DIA DE HOY DE FAVOR CUALQUIER DUDA TE DIRIJES CONMIGO',
-        ].join('\n');
+        const fields = { nombre: employee.employeeName, emp_pin: employee.pin, emp_code: employee.code };
+        const message = whatsappDialog.dataset.message.replace(/\{(nombre|emp_pin|emp_code)\}/g, (_, field) => fields[field]);
         window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
         whatsappDialog.close();
     });
