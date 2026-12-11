@@ -48,9 +48,11 @@ function employee_department_options(array $departments): void
 }
 
 $departments = [];
+$departmentsReady = false;
 if ($canManageEmployees) {
     try {
         $departments = $pdo->query('SELECT id, dept_name FROM dbo.hr_department ORDER BY dept_name, id')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $departmentsReady = true;
     } catch (PDOException $exception) {
         $error = 'No se pudo consultar el catálogo de departamentos.';
     }
@@ -164,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $departmentId = null;
-            if ($action === 'row_department' || ($action === 'create' && ($_POST['emp_dept'] ?? '') !== '')) {
+            if ($action === 'row_department' || (in_array($action, ['create', 'edit'], true) && ($_POST['emp_dept'] ?? '') !== '')) {
                 $departmentId = filter_var($_POST['emp_dept'] ?? null, FILTER_VALIDATE_INT);
                 if ($departmentId === false || !array_key_exists($departmentId, $departments)) {
                     throw new InvalidArgumentException('Selecciona un departamento del catálogo.');
@@ -183,6 +185,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 audit_event('EMPLOYEE_DEPARTMENT_ASSIGNED', 'Se asignó ' . $departments[$departmentId] . ' al empleado ID ' . $employeeId . '.', (int)$_SESSION['app_user_id']);
                 header('Location: empleados.php?departamento=asignado', true, 303);
+                exit;
+            }
+
+            if ($action === 'edit') {
+                $id = filter_var($_POST['employee_id'] ?? null, FILTER_VALIDATE_INT);
+                $first = trim((string)($_POST['emp_firstname'] ?? ''));
+                $last = trim((string)($_POST['emp_lastname'] ?? ''));
+                $code = trim((string)($_POST['emp_code'] ?? ''));
+                $status = filter_var($_POST['emp_active'] ?? null, FILTER_VALIDATE_INT);
+                if ($id === false || $id < 1 || !in_array($status, [0, 1], true)) {
+                    throw new InvalidArgumentException('Selecciona un empleado y un estatus válido.');
+                }
+                if (!preg_match('/\A.{1,128}\z/us', $first) || !preg_match('/\A.{0,128}\z/us', $last)) {
+                    throw new InvalidArgumentException('Escribe un nombre y un apellido de hasta 128 caracteres cada uno. El apellido es opcional.');
+                }
+
+                $pdo->beginTransaction();
+                $lookup = $pdo->prepare('SELECT emp_pin, emp_code, emp_dept FROM dbo.hr_employee WITH (UPDLOCK, HOLDLOCK) WHERE id = ?');
+                $lookup->execute([$id]);
+                $employee = $lookup->fetch(PDO::FETCH_ASSOC);
+                if (!$employee) throw new InvalidArgumentException('No se encontró el empleado.');
+
+                $existingCode = $employee['emp_code'];
+                if ($code === trim((string)$existingCode)) {
+                    $code = $existingCode;
+                } elseif (!preg_match('/\A[1-9][0-9]{3}\z/', $code)) {
+                    throw new InvalidArgumentException('El nuevo NIP debe tener cuatro dígitos y empezar del 1 al 9.');
+                } elseif ((int)$code === (int)$employee['emp_pin']) {
+                    throw new InvalidArgumentException('El NIP debe ser distinto del número de nómina.');
+                }
+                $department = array_key_exists('emp_dept', $_POST) ? $departmentId : $employee['emp_dept'];
+                $update = $pdo->prepare('UPDATE dbo.hr_employee SET emp_firstname = ?, emp_lastname = ?, emp_code = ?, emp_dept = ?, emp_active = ? WHERE id = ?');
+                $update->execute([$first, $last, $code, $department, $status, $id]);
+                audit_event('EMPLOYEE_UPDATED', 'Se modificaron los datos del empleado con número de nómina ' . $employee['emp_pin'] . '.', (int)$_SESSION['app_user_id']);
+                $pdo->commit();
+                header('Location: empleados.php?empleado_editado=1', true, 303);
                 exit;
             }
 
@@ -233,7 +271,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $exists->execute([(int)$pinText]);
                 if ((int)$exists->fetchColumn() > 0) throw new InvalidArgumentException('Ese número de nómina ya está registrado en CHECADOR.');
                 $identity = (int)$pdo->query("SELECT COLUMNPROPERTY(OBJECT_ID('dbo.hr_employee'), 'id', 'IsIdentity')")->fetchColumn() === 1;
-                $employeeCode = sprintf('%04d', random_int(0, 9999));
+                $employeeCode = (string)random_int(1000, 9999);
                 $fields = ['emp_pin', 'emp_code', 'emp_firstname', 'emp_lastname', 'emp_active'];
                 $values = [(int)$pinText, $employeeCode, $first, $last, 1];
                 if ($departmentId !== null) {
@@ -268,6 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if (isset($_GET['estado'])) $notice = 'Estatus del empleado actualizado.';
 if (isset($_GET['departamento'])) $notice = 'Departamento asignado.';
+if ($canManageEmployees && isset($_GET['empleado_editado'])) $notice = 'Empleado actualizado en el portal.';
 if (isset($_GET['actualizados'])) $notice = (int)$_GET['actualizados'] . ' empleados actualizados.';
 if ($canShareEmployeeCodes && isset($_GET['mensaje_whatsapp'])) $notice = 'Mensaje de WhatsApp guardado.';
 
@@ -402,6 +441,10 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <?php endif; ?>
 </td><td><span class="badge <?=$active ? 'badge-active' : 'badge-inactive'?>"><?=$active ? 'Activo' : 'Inactivo'?></span></td>
 <?php if ($canManageEmployees): ?><td><form class="row-status" method="post" onsubmit="return confirm('¿Guardar el nuevo estatus de este empleado?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="row_status"><input type="hidden" name="employee_id" value="<?=h($employee['id'])?>"><select name="emp_active" aria-label="Estatus de <?=h($employeeName)?>"><option value="1" <?=$active ? 'selected' : ''?>>Activo</option><option value="0" <?=!$active ? 'selected' : ''?>>Inactivo</option></select><button>Guardar</button>
+<button type="button" class="employee-edit" aria-label="Editar a <?=h($employeeName)?>"
+        data-id="<?=h($employee['id'])?>" data-pin="<?=h($employee['emp_pin'])?>" data-code="<?=h($employee['emp_code'] ?? '')?>"
+        data-first="<?=h($employee['emp_firstname'])?>" data-last="<?=h($employee['emp_lastname'] ?? '')?>"
+        data-department="<?=h($employee['department_id'] ?? '')?>" data-status="<?=$active ? '1' : '0'?>">Editar</button>
 <?php if ($canShareEmployeeCodes): ?>
 <button type="button" class="employee-whatsapp" aria-label="Compartir por WhatsApp con <?=h($employeeName)?>" data-employee-name="<?=h($employeeName)?>" data-pin="<?=h($employee['emp_pin'])?>" data-code="<?=h($employee['emp_code'])?>">WhatsApp</button>
 <?php endif; ?>
@@ -409,6 +452,30 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 <?php endforeach; ?>
 <tr id="no-results" hidden><td colspan="<?= $canManageEmployees ? 7 : 5 ?>" class="empty-state">No hay empleados que coincidan con la búsqueda.</td></tr>
 </tbody></table></section>
+<?php if ($canManageEmployees): ?>
+<dialog class="card edit-dialog" id="employee-edit-dialog" aria-labelledby="employee-edit-title">
+    <div class="edit-dialog-header">
+        <h2 id="employee-edit-title">Editar empleado</h2>
+        <form method="dialog"><button type="submit">Cerrar</button></form>
+    </div>
+    <form method="post" id="employee-edit-form">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="edit">
+        <input type="hidden" name="employee_id">
+        <label>Número de nómina<input name="current_pin" readonly></label>
+        <label>Nombre<input name="emp_firstname" maxlength="128" required autofocus></label>
+        <label>Apellido<input name="emp_lastname" maxlength="128"></label>
+        <label>NIP<input name="emp_code" inputmode="numeric" aria-describedby="employee-edit-code-hint"></label>
+        <label>Departamento<select name="emp_dept"<?= $departmentsReady ? '' : ' disabled' ?>>
+            <option value="">Sin departamento</option>
+            <?php employee_department_options($departments); ?>
+        </select></label>
+        <label>Estado<select name="emp_active"><option value="1">Activo</option><option value="0">Inactivo</option></select></label>
+        <button type="submit">Guardar cambios</button>
+    </form>
+    <p class="hint" id="employee-edit-code-hint">Si cambias el NIP, escribe cuatro dígitos y empieza del 1 al 9.</p>
+</dialog>
+<?php endif; ?>
 <?php if ($canShareEmployeeCodes): ?>
 <dialog class="card edit-dialog employee-whatsapp-dialog" id="employee-whatsapp-dialog" aria-labelledby="employee-whatsapp-title" data-message="<?=h($whatsappTemplate)?>">
     <div class="edit-dialog-header">
@@ -426,6 +493,22 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
 </dialog>
 <?php endif; ?>
 </main><script>
+const employeeEditDialog = document.getElementById('employee-edit-dialog');
+if (employeeEditDialog) {
+    const fields = document.getElementById('employee-edit-form').elements;
+    document.querySelectorAll('.employee-edit').forEach(button => button.addEventListener('click', () => {
+        const employee = button.dataset;
+        fields.employee_id.value = employee.id;
+        fields.current_pin.value = employee.pin;
+        fields.emp_firstname.value = employee.first;
+        fields.emp_lastname.value = employee.last;
+        fields.emp_code.value = employee.code;
+        fields.emp_dept.value = employee.department;
+        fields.emp_active.value = employee.status;
+        employeeEditDialog.showModal();
+    }));
+}
+
 const whatsappDialog = document.getElementById('employee-whatsapp-dialog');
 if (whatsappDialog) {
     const whatsappForm = document.getElementById('employee-whatsapp-form');
