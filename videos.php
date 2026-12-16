@@ -29,11 +29,14 @@ function videos_stream(string $path): void
 {
     $file = @fopen($path, 'rb');
     $size = $file === false ? false : (fstat($file)['size'] ?? false);
-    if ($size === false) {
+    if ($size === false || $size <= 0) {
+        if (is_resource($file)) fclose($file);
         http_response_code(404);
         exit;
     }
 
+    ini_set('zlib.output_compression', '0');
+    set_time_limit(0);
     header('Accept-Ranges: bytes');
     header('Content-Type: video/mp4');
     header('X-Content-Type-Options: nosniff');
@@ -150,7 +153,7 @@ $entryPrefix = !$error && $directory !== '' ? $directory . '/' : '';
     .video-entries { list-style: none; padding: 0; }
     .video-entries a { display: block; padding: .7rem 0; overflow-wrap: anywhere; }
     .video-entries li + li { border-top: 1px solid #dce2e9; }
-    .video-player { display: block; width: 100%; max-height: 70vh; background: #111; }
+    .video-player { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 70vh; background: #111; }
     .video-title { overflow-wrap: anywhere; }
     </style>
 </head>
@@ -170,7 +173,34 @@ $entryPrefix = !$error && $directory !== '' ? $directory . '/' : '';
     <?php if ($isVideo): ?>
         <section class="card">
             <h2 class="video-title"><?=h(basename($relative))?></h2>
-            <video class="video-player" controls playsinline preload="metadata" src="<?=h(videos_url($relative) . '&reproducir=1')?>"></video>
+            <video id="video-player" class="video-player" controls playsinline preload="metadata"></video>
+            <p id="video-error" class="error" role="status" hidden></p>
+            <script>
+            const player = document.getElementById('video-player');
+            const playbackError = document.getElementById('video-error');
+            player.addEventListener('error', async () => {
+                let message = 'No se pudo leer el video desde el servidor. Vuelve a intentarlo.';
+                try {
+                    const response = await fetch(player.src, { method: 'HEAD', cache: 'no-store' });
+                    if (response.ok && response.headers.get('Content-Type')?.startsWith('video/mp4')) {
+                        if (player.error?.code === 2) {
+                            message = 'Se interrumpió la carga del video. Vuelve a abrir el archivo.';
+                        } else {
+                            message = 'El navegador no pudo leer el contenido del MP4. Si tu exportación permite elegir el códec, usa H.264.';
+                        }
+                    } else if (response.status === 403 || response.redirected) {
+                        message = 'La sesión o los permisos ya no permiten abrir este video. Vuelve a iniciar sesión.';
+                    } else if (response.status === 404) {
+                        message = 'El archivo está vacío o el servidor no pudo abrirlo.';
+                    }
+                } catch {
+                    // Keep the connection error when the server cannot be reached.
+                }
+                playbackError.textContent = message;
+                playbackError.hidden = false;
+            });
+            player.src = <?=json_encode(videos_url($relative) . '&reproducir=1', JSON_HEX_TAG | JSON_THROW_ON_ERROR)?>;
+            </script>
         </section>
     <?php endif; ?>
     <?php if (!$error): ?>
