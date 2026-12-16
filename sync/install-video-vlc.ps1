@@ -21,7 +21,7 @@ if ($PSBoundParameters.ContainsKey('VideoUri')) {
 
         $path = '\\WS-TEC-01\Users\Public\iVMS-4200 Site\UserData\Video'
         foreach ($part in ($relative -split '/')) {
-            if ($part -match '\A\z|[\\:"<>|?*\x00-\x1f]|[. ]\z|\A(?:CON|PRN|AUX|NUL|COM[1-9\u00b9-\u00b3]|LPT[1-9\u00b9-\u00b3])(?:\.|\z)') {
+            if ($part -match '\A\z|[\\:"<>|?*\x00-\x1f]|[. ]\z|\A(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])(?:\.|\z)') {
                 throw 'La ruta de video no es valida.'
             }
             $path = Join-Path -Path $path -ChildPath $part
