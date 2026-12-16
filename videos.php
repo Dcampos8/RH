@@ -173,6 +173,8 @@ $entryPrefix = !$error && $directory !== '' ? $directory . '/' : '';
     <?php if ($isVideo): ?>
         <section class="card">
             <h2 class="video-title"><?=h(basename($relative))?></h2>
+            <?php $vlcPath = rtrim(strtr(base64_encode($relative), '+/', '-_'), '='); ?>
+            <p><a class="button" href="rh-vlc:<?=h($vlcPath)?>">Abrir en VLC</a></p>
             <video id="video-player" class="video-player" controls playsinline preload="metadata"></video>
             <p id="video-error" class="error" role="status" hidden></p>
             <script>
