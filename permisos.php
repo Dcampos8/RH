@@ -30,6 +30,7 @@ $anniversariesReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permiss
 $vacationsManageReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'vacations_manage')")->fetchColumn();
 $vacationsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'vacations_view')")->fetchColumn();
 $credentialsReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'credentials_view')")->fetchColumn();
+$videosReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'videos_view')")->fetchColumn();
 $calendarReady = (bool)$pdo->query("SELECT CASE WHEN COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_view') IS NOT NULL
     AND COL_LENGTH(N'dbo.rh_user_permissions', N'calendar_manage') IS NOT NULL THEN 1 ELSE 0 END")->fetchColumn();
 $deleteReady = (bool)$pdo->query("SELECT COL_LENGTH(N'dbo.rh_user_permissions', N'overtime_delete')")->fetchColumn();
@@ -140,6 +141,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
             if (!$credentialsReady) {
                 unset($values['credentials_view']);
             }
+            if (!$videosReady) {
+                unset($values['videos_view']);
+            }
             if (!$vacationsManageReady) {
                 unset($values['vacations_manage']);
             } elseif ($values['vacations_manage']) {
@@ -234,6 +238,7 @@ $groups = [
     ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
     ['interviews', 'Entrevistas y vacantes', $interviewsReady ? ['interviews_view','interviews_manage'] : [], 'interviews.sql'],
     ['credentials', 'Licencias y aptos médicos', $credentialsReady ? ['credentials_view'] : [], 'credentials_permissions.sql'],
+    ['videos', 'Videos', $videosReady ? ['videos_view'] : [], 'videos_permissions.sql'],
     ['seniority', 'Antigüedad del personal', $seniorityReady ? ['seniority_view'] : [], 'seniority_permissions.sql'],
     ['anniversaries', 'Cumpleaños y aniversarios', $anniversariesReady ? ['anniversaries_view'] : [], 'anniversaries_permissions.sql'],
     ['calendar', 'Calendario laboral', $calendarReady ? ['calendar_view','calendar_manage'] : [], 'portal_improvements.sql'],

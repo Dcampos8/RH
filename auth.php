@@ -63,6 +63,7 @@ function permission_catalog(): array
         'vacations_manage' => 'Cargar saldos y gestionar movimientos de vacaciones',
         'vacations_view' => 'Consultar y exportar vacaciones',
         'credentials_view' => 'Consultar licencias y aptos médicos',
+        'videos_view' => 'Consultar y reproducir videos',
         'calendar_view' => 'Consultar calendario laboral',
         'calendar_manage' => 'Administrar calendario laboral',
         'overtime_delete' => 'Eliminar capturas de horas extras',
@@ -155,6 +156,7 @@ function default_user_route(): string
         'overtime_review' => 'horas_extras.php',
         'calendar_view' => 'calendario.php',
         'credentials_view' => 'licencias_aptos.php',
+        'videos_view' => 'videos.php',
         'vacations_view' => 'vacaciones_personal.php',
         'overtime_periods' => 'horas_extras.php',
     ] as $permission => $route) {

@@ -19,6 +19,7 @@ $modules = [
     'overtime' => ['Horas extras', ['install/personal.sql','install/overtime.sql','overtime.sql','overtime_department_windows.sql','overtime_delete.sql','overtime_edit.sql','overtime_employee_exceptions.sql'], ['overtime_capture','overtime_review','overtime_periods','overtime_approve','overtime_delete','overtime_edit']],
     'calendar' => ['Calendario laboral', [], ['calendar_view','calendar_manage']],
     'credentials' => ['Licencias y aptos médicos', ['install/personal.sql','install/credentials.sql'], ['credentials_view']],
+    'videos' => ['Videos', [], ['videos_view']],
     'anniversaries' => ['Cumpleaños y aniversarios', ['install/personal.sql'], ['anniversaries_view']],
     'seniority' => ['Antigüedad del personal', ['install/personal.sql'], ['seniority_view']],
     'interviews' => ['Entrevistas y vacantes', ['install/interviews.sql','interviews.sql'], ['interviews_view','interviews_manage']],
