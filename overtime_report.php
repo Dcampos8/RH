@@ -122,6 +122,7 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
                         $cells[$cell->getAttribute('r')] = $cell;
                     }
                     overtime_report_cell($cells['A3'], (string)$area);
+                    overtime_report_cell($cells['A46'], $signatures['rh'][0]);
                     $key = $signatureKeys[$area];
                     if ($key !== null) {
                         overtime_report_cell($cells['C46'], $signatures[$key][0]);

@@ -40,6 +40,7 @@ $departments = [];
 $weekdays = overtime_weekdays();
 $errors = [];
 [$signatures, $signaturesReady] = overtime_signatures($pdo);
+$signatureAreas = ['rh' => 'Recursos Humanos', 'mantenimiento' => 'Mantenimiento', 'neumaticos' => 'Neumáticos'];
 $reviewFrom = (string)($_GET['desde'] ?? $monday->modify('-1 week')->format('Y-m-d'));
 $reviewTo = (string)($_GET['hasta'] ?? $monday->modify('+6 days')->format('Y-m-d'));
 $statuses = ['approved' => 'Aprobada', 'rejected' => 'Rechazada', '' => 'Pendiente'];
@@ -164,11 +165,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
         } elseif ($action === 'signatures' && $canSchedule && $signaturesReady) {
             $area = (string)($_POST['area'] ?? '');
-            if (!in_array($area, ['mantenimiento', 'neumaticos'], true)) {
+            if (!isset($signatureAreas[$area])) {
                 throw new InvalidArgumentException('Departamento inválido.');
             }
             $values = ['', ''];
-            foreach ($area === 'neumaticos' ? [0] : [0, 1] as $i) {
+            foreach ($area === 'mantenimiento' ? [0, 1] : [0] as $i) {
                 $value = trim(str_replace("\r", '', (string)($_POST['signature'][$i] ?? '')));
                 if ($value === '' || substr_count($value, "\n") > 1 || mb_strlen($value) > 80) {
                     throw new InvalidArgumentException('Cada firma requiere un nombre y admite hasta dos líneas y 80 caracteres.');
@@ -350,13 +351,14 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <summary>Firmas del reporte de Excel</summary>
 <p>Escribe el cargo opcional en la primera línea y el nombre en la segunda. Los cambios aplican a las próximas descargas, incluso de periodos anteriores.</p>
 <?php if (!$signaturesReady): ?><p>Para guardar cambios, ejecuta sql/overtime_signatures.sql en SQL Server.</p><?php endif; ?>
-<?php foreach (['mantenimiento' => 'Mantenimiento', 'neumaticos' => 'Neumáticos'] as $key => $label): ?>
+<?php foreach ($signatureAreas as $key => $label): ?>
 <h3><?=h($label)?></h3>
+<?php if ($key === 'rh'): ?><p>Esta firma aparece en todos los departamentos.</p><?php endif; ?>
 <form method="post" class="filters">
 <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
 <input type="hidden" name="action" value="signatures">
 <input type="hidden" name="area" value="<?=h($key)?>">
-<?php foreach ($key === 'neumaticos' ? [0] : [0, 1] as $i): ?>
+<?php foreach ($key === 'mantenimiento' ? [0, 1] : [0] as $i): ?>
 <label>Responsable <?=$i + 1?><textarea rows="2" cols="28" maxlength="80" required name="signature[<?=$i?>]" <?=$signaturesReady ? '' : 'readonly'?>><?=h($signatures[$key][$i])?></textarea></label>
 <?php endforeach; ?>
 <button <?=$signaturesReady ? '' : 'disabled'?>>Guardar firmas de <?=h($label)?></button>

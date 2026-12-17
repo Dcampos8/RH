@@ -4,6 +4,7 @@ declare(strict_types=1);
 function overtime_signatures(PDO $pdo): array
 {
     $defaults = [
+        'rh' => ["RECURSOS HUMANOS\nLIC. JAIME CASTAÑEDA", ''],
         'mantenimiento' => ["JEFE DE TALLER\nMARTÍN CALZADA", "GTE. MANTTO.\nING. RICARDO MENDOZA"],
         'neumaticos' => ['NÉSTOR LOSOYA', ''],
     ];
