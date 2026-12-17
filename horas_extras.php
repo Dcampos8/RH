@@ -39,6 +39,7 @@ $schedules = [];
 $departments = [];
 $weekdays = overtime_weekdays();
 $errors = [];
+[$signatures, $signaturesReady] = overtime_signatures($pdo);
 $reviewFrom = (string)($_GET['desde'] ?? $monday->modify('-1 week')->format('Y-m-d'));
 $reviewTo = (string)($_GET['hasta'] ?? $monday->modify('+6 days')->format('Y-m-d'));
 $statuses = ['approved' => 'Aprobada', 'rejected' => 'Rechazada', '' => 'Pendiente'];
@@ -161,6 +162,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new InvalidArgumentException('Algún registro cambió. Recarga la lista antes de volver a revisar.');
             }
             $pdo->commit();
+        } elseif ($action === 'signatures' && $canSchedule && $signaturesReady) {
+            $area = (string)($_POST['area'] ?? '');
+            if (!in_array($area, ['mantenimiento', 'neumaticos'], true)) {
+                throw new InvalidArgumentException('Departamento inválido.');
+            }
+            $values = ['', ''];
+            foreach ($area === 'neumaticos' ? [0] : [0, 1] as $i) {
+                $value = trim(str_replace("\r", '', (string)($_POST['signature'][$i] ?? '')));
+                if ($value === '' || substr_count($value, "\n") > 1 || mb_strlen($value) > 80) {
+                    throw new InvalidArgumentException('Cada firma requiere un nombre y admite hasta dos líneas y 80 caracteres.');
+                }
+                $values[$i] = $value;
+            }
+            $stmt = $pdo->prepare('MERGE H_EXTRAS.dbo.rh_overtime_signatures WITH (HOLDLOCK) AS t
+                USING (VALUES (?, ?, ?)) AS s(area, first_signature, second_signature) ON t.area = s.area
+                WHEN MATCHED THEN UPDATE SET first_signature = s.first_signature, second_signature = s.second_signature
+                WHEN NOT MATCHED THEN INSERT (area, first_signature, second_signature)
+                    VALUES (s.area, s.first_signature, s.second_signature);');
+            $stmt->execute([$area, ...$values]);
+            audit_event('OVERTIME_SIGNATURES_CHANGED', 'Firmas del reporte de ' . $area, $userId);
         } elseif ($action === 'schedule' && $canSchedule) {
             $start = overtime_date((string)($_POST['starts_on'] ?? ''));
             $weeks = (string)($_POST['weeks_enabled'] ?? '');
@@ -269,7 +290,7 @@ try {
 if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
     try {
         require_once __DIR__ . '/overtime_report.php';
-        overtime_report_download($rows, $from, $to, overtime_department_rules($pdo), $departments ?: overtime_departments());
+        overtime_report_download($rows, $from, $to, overtime_department_rules($pdo), $departments ?: overtime_departments(), $signatures);
         exit;
     } catch (RuntimeException $exception) {
         $errors[] = $exception->getMessage();
@@ -325,6 +346,23 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
 <?php endif; ?>
 
 <?php if ($canSchedule): ?>
+<details class="card">
+<summary>Firmas del reporte de Excel</summary>
+<p>Escribe el cargo opcional en la primera línea y el nombre en la segunda. Los cambios aplican a las próximas descargas, incluso de periodos anteriores.</p>
+<?php if (!$signaturesReady): ?><p>Para guardar cambios, ejecuta sql/overtime_signatures.sql en SQL Server.</p><?php endif; ?>
+<?php foreach (['mantenimiento' => 'Mantenimiento', 'neumaticos' => 'Neumáticos'] as $key => $label): ?>
+<h3><?=h($label)?></h3>
+<form method="post" class="filters">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="action" value="signatures">
+<input type="hidden" name="area" value="<?=h($key)?>">
+<?php foreach ($key === 'neumaticos' ? [0] : [0, 1] as $i): ?>
+<label>Responsable <?=$i + 1?><textarea rows="2" cols="28" maxlength="80" required name="signature[<?=$i?>]" <?=$signaturesReady ? '' : 'readonly'?>><?=h($signatures[$key][$i])?></textarea></label>
+<?php endforeach; ?>
+<button <?=$signaturesReady ? '' : 'disabled'?>>Guardar firmas de <?=h($label)?></button>
+</form>
+<?php endforeach; ?>
+</details>
 <section class="card">
 <h2>Configurar semanas por departamento</h2>
 <form method="post" class="filters">

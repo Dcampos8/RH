@@ -1,6 +1,21 @@
 <?php
 declare(strict_types=1);
 
+function overtime_signatures(PDO $pdo): array
+{
+    $defaults = [
+        'mantenimiento' => ["JEFE DE TALLER\nMARTÍN CALZADA", "GTE. MANTTO.\nING. RICARDO MENDOZA"],
+        'neumaticos' => ['NÉSTOR LOSOYA', ''],
+    ];
+    $ready = (bool)$pdo->query("SELECT OBJECT_ID(N'H_EXTRAS.dbo.rh_overtime_signatures', N'U')")->fetchColumn();
+    if ($ready) {
+        foreach ($pdo->query('SELECT area, first_signature, second_signature FROM H_EXTRAS.dbo.rh_overtime_signatures') as $row) {
+            $defaults[$row['area']] = [$row['first_signature'], $row['second_signature']];
+        }
+    }
+    return [$defaults, $ready];
+}
+
 function overtime_departments(): array
 {
     return db_admp24()->query('SELECT id_departamento, departamento FROM dbo.cat_departamentos ORDER BY departamento')

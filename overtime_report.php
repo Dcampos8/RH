@@ -29,7 +29,7 @@ function overtime_report_cell(DOMElement $cell, string|float $value): void
     $text->textContent = preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', $value) ?? '';
 }
 
-function overtime_report_download(array $rows, DateTimeImmutable $from, DateTimeImmutable $to, array $rules, array $departments): void
+function overtime_report_download(array $rows, DateTimeImmutable $from, DateTimeImmutable $to, array $rules, array $departments, array $signatures): void
 {
     if (!$rows) {
         throw new RuntimeException('No hay registros para exportar en las fechas seleccionadas.');
@@ -57,6 +57,11 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
         $area = (string)$row['area'];
         $departmentId = (int)($row['rh_department_id'] ?? $departmentIds[$normalize($area)] ?? 0);
         $area = $departments[$departmentId] ?? $area;
+        $signatureKeys[$area] = match ($normalize($area)) {
+            'NEUMATICOS', 'EQUIPO DE ARRASTRE', 'EQUIPO ARRASTRE' => 'neumaticos',
+            'MANTENIMIENTO' => 'mantenimiento',
+            default => $departmentId === 5 ? 'mantenimiento' : null,
+        };
         [$weekday] = overtime_department_rule($rules, $departmentId, $date);
         $start = overtime_week_start($date, $weekday);
         $week = $start->format('Y-m-d');
@@ -117,6 +122,16 @@ function overtime_report_download(array $rows, DateTimeImmutable $from, DateTime
                         $cells[$cell->getAttribute('r')] = $cell;
                     }
                     overtime_report_cell($cells['A3'], (string)$area);
+                    $key = $signatureKeys[$area];
+                    if ($key !== null) {
+                        overtime_report_cell($cells['C46'], $signatures[$key][0]);
+                        overtime_report_cell($cells['F46'], $signatures[$key][1]);
+                        if ($key === 'neumaticos') {
+                            foreach (['F45', 'G45', 'F46', 'G46'] as $ref) {
+                                $cells[$ref]->setAttribute('s', $cells['F44']->getAttribute('s'));
+                            }
+                        }
+                    }
                     for ($day = 1; $day <= 7; ++$day) {
                         $date = $start->modify('+' . ($day - 1) . ' days');
                         $column = chr(67 + $day);
