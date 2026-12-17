@@ -22,6 +22,7 @@ function portal_modules(): array
         ['videos', 'Videos', 'videos.php', has_permission('videos_view')],
         ['calendar', 'Calendario laboral', 'calendario.php', has_permission('calendar_view')],
         ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
+        ['access', 'Entrega de accesos', 'entrega_accesos.php', is_admin_user()],
         ['overtime', 'Horas extras', 'horas_extras.php', has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')],
         ['anniversaries', 'Cumpleaños y aniversarios', 'aniversarios.php', has_permission('anniversaries_view')],
         ['interviews', 'Entrevistas y vacantes', 'entrevistas.php', has_permission('interviews_view')],
@@ -55,6 +56,7 @@ function render_module_tabs(string $activeModule): void
 function portal_icon(string $name): string
 {
     $paths = [
+        'access' => '<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>',
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',
         'checador' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'overtime' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>',
