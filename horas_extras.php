@@ -183,6 +183,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     VALUES (s.area, s.first_signature, s.second_signature);');
             $stmt->execute([$area, ...$values]);
             audit_event('OVERTIME_SIGNATURES_CHANGED', 'Firmas del reporte de ' . $area, $userId);
+        } elseif ($action === 'delete_schedule' && $canSchedule) {
+            $targetDepartment = (int)($_POST['department_id'] ?? 0);
+            $original = overtime_date((string)($_POST['original_date'] ?? ''))->format('Y-m-d');
+            $stmt = $pdo->prepare('DELETE FROM H_EXTRAS.dbo.rh_overtime_department_windows WHERE department_id = ? AND starts_on = ?');
+            $stmt->execute([$targetDepartment, $original]);
+            if ($stmt->rowCount() === 0) throw new InvalidArgumentException('La regla ya no existe.');
+            audit_event('OVERTIME_SCHEDULE_DELETED', "Departamento #$targetDepartment, vigencia $original.", $userId);
         } elseif ($action === 'schedule' && $canSchedule) {
             $start = overtime_date((string)($_POST['starts_on'] ?? ''));
             $weeks = (string)($_POST['weeks_enabled'] ?? '');
@@ -191,16 +198,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!isset($departments[$targetDepartment], $weekdays[$weekday]) || !in_array($weeks, ['1', '2'], true)) {
                 throw new InvalidArgumentException('Elige departamento, día de inicio y una o dos semanas.');
             }
-            if ($start < $today || ($start > $today && (int)$start->format('N') !== $weekday)) {
+            $original = isset($_POST['original_date']) ? overtime_date((string)$_POST['original_date'])->format('Y-m-d') : null;
+            if (($original === null && $start < $today) || ($start > $today && (int)$start->format('N') !== $weekday)) {
                 throw new InvalidArgumentException('Elige hoy para aplicar el cambio de inmediato o una fecha futura que coincida con el nuevo día de inicio.');
             }
             $pdo->beginTransaction();
             $date = $start->format('Y-m-d');
-            $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.rh_overtime_department_windows WITH (UPDLOCK, HOLDLOCK)
-                SET start_weekday = ?, weeks_enabled = ?, updated_by = ?, updated_at = SYSUTCDATETIME()
-                WHERE department_id = ? AND starts_on = ?');
-            $stmt->execute([$weekday, $weeks, $userId, $targetDepartment, $date]);
-            if ($stmt->rowCount() === 0) {
+            $dates = array_column(overtime_department_rules($pdo, $targetDepartment, true), 'starts_on');
+            if ($date !== $original && in_array($date, $dates, true)) {
+                throw new InvalidArgumentException('Ya existe una regla para esa fecha. Edita la regla existente o elige otra fecha.');
+            }
+            if ($original !== null) {
+                if (!in_array($original, $dates, true)) throw new InvalidArgumentException('La regla ya no existe.');
+                $stmt = $pdo->prepare('UPDATE H_EXTRAS.dbo.rh_overtime_department_windows
+                    SET starts_on = ?, start_weekday = ?, weeks_enabled = ?, updated_by = ?, updated_at = SYSUTCDATETIME()
+                    WHERE department_id = ? AND starts_on = ?');
+                $stmt->execute([$date, $weekday, $weeks, $userId, $targetDepartment, $original]);
+            } else {
                 $stmt = $pdo->prepare('INSERT INTO H_EXTRAS.dbo.rh_overtime_department_windows
                     (start_weekday, weeks_enabled, updated_by, department_id, starts_on) VALUES (?, ?, ?, ?, ?)');
                 $stmt->execute([$weekday, $weeks, $userId, $targetDepartment, $date]);
@@ -291,7 +305,7 @@ try {
 if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
     try {
         require_once __DIR__ . '/overtime_report.php';
-        overtime_report_download($rows, $from, $to, overtime_department_rules($pdo), $departments ?: overtime_departments(), $signatures);
+        overtime_report_download($rows, $from, $to, $departments ?: overtime_departments(), $signatures);
         exit;
     } catch (RuntimeException $exception) {
         $errors[] = $exception->getMessage();
@@ -403,11 +417,41 @@ if ($historyLoaded && ($_GET['exportar'] ?? '') === 'excel') {
     refresh();
 })();
 </script>
-<p class="muted">Cada regla aplica al departamento indicado hasta su siguiente cambio programado. Los cambios futuros entran en vigor el día de inicio elegido. Por defecto, Mantenimiento inicia el jueves y Neumáticos y los demás departamentos el lunes.</p>
+<p class="muted">El Excel muestra todo el rango seleccionado en una hoja por departamento. Estas reglas solo ajustan el historial inicial. Al eliminar una regla se vuelve a usar la anterior o el valor predeterminado. Cada regla aplica al departamento indicado hasta su siguiente cambio programado. Los cambios futuros entran en vigor el día de inicio elegido. Por defecto, Mantenimiento inicia el jueves y Neumáticos y los demás departamentos el lunes.</p>
 <?php if ($schedules): ?>
-<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas del historial inicial</th><th>Último cambio</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Departamento</th><th>Inicio de semana</th><th>Vigente desde</th><th>Semanas del historial inicial</th><th>Último cambio</th><th>Acciones</th></tr></thead><tbody>
 <?php foreach ($schedules as $schedule): ?>
-<tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td><td><?=h($schedule['actor'] ?? ('Cuenta #' . $schedule['updated_by']))?> · <?=h(format_utc_local($schedule['updated_at']))?></td></tr>
+<tr><td><?=h($departments[(int)$schedule['department_id']] ?? $schedule['department_id'])?></td><td><?=h($weekdays[(int)$schedule['start_weekday']])?></td><td><?=h($schedule['starts_on'])?></td><td><?=(int)$schedule['weeks_enabled'] === 1 ? 'Solo esta semana' : 'Esta semana y la pasada'?></td><td><?=h($schedule['actor'] ?? ('Cuenta #' . $schedule['updated_by']))?> · <?=h(format_utc_local($schedule['updated_at']))?></td>
+
+<td>
+<details>
+<summary>Editar</summary>
+<form method="post">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="action" value="schedule">
+<input type="hidden" name="department_id" value="<?=h($schedule['department_id'])?>">
+<input type="hidden" name="original_date" value="<?=h($schedule['starts_on'])?>">
+<label>Inicio de semana<select name="start_weekday">
+<?php foreach ($weekdays as $number => $day): ?>
+<option value="<?=h($number)?>" <?=(int)$schedule['start_weekday'] === $number ? 'selected' : ''?>><?=h($day)?></option>
+<?php endforeach; ?>
+</select></label>
+<label>Vigente desde<input type="date" name="starts_on" required value="<?=h($schedule['starts_on'])?>"></label>
+<label>Historial inicial<select name="weeks_enabled">
+<option value="1">Solo esta semana</option>
+<option value="2" <?=(int)$schedule['weeks_enabled'] === 2 ? 'selected' : ''?>>Esta semana y la pasada</option>
+</select></label>
+<button>Guardar cambios</button>
+</form>
+</details>
+<form method="post" onsubmit="return confirm('¿Eliminar esta regla de semana? Las horas capturadas se conservarán.')">
+<input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+<input type="hidden" name="action" value="delete_schedule">
+<input type="hidden" name="department_id" value="<?=h($schedule['department_id'])?>">
+<input type="hidden" name="original_date" value="<?=h($schedule['starts_on'])?>">
+<button>Eliminar</button>
+</form>
+</td></tr>
 <?php endforeach; ?>
 </tbody></table></div>
 <?php endif; ?>
