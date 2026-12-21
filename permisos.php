@@ -67,7 +67,7 @@ if ($exceptionsReady && $selectedId > 0) {
 }
 
 try {
-    $users = $pdo->query("SELECT id, username FROM dbo.sys_user WHERE LOWER(username) <> N'admin' ORDER BY username")->fetchAll(PDO::FETCH_ASSOC);
+    $users = $pdo->query("SELECT id, username FROM dbo.sys_user WHERE id <> " . superadmin_id() . " ORDER BY username")->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $exception) {
     $error = 'No se pudieron consultar las cuentas de sys_user.';
 }
@@ -77,10 +77,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
         $error = 'La solicitud venció. Recarga la página.';
     } else {
         try {
-            $target = $pdo->prepare("SELECT username FROM dbo.sys_user WHERE id = ? AND LOWER(username) <> N'admin'");
+            $target = $pdo->prepare("SELECT username FROM dbo.sys_user WHERE id = ? AND id <> " . superadmin_id());
             $target->execute([$selectedId]);
             $targetUsername = $target->fetchColumn();
-            if (!$targetUsername) throw new InvalidArgumentException('Selecciona una cuenta distinta de admin.');
+            if (!$targetUsername) throw new InvalidArgumentException('Selecciona una cuenta distinta del superadmin.');
 
             $values = [];
             foreach ($catalog as $permission => $_label) $values[$permission] = isset($_POST['permissions'][$permission]) ? 1 : 0;

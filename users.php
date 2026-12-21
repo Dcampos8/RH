@@ -8,6 +8,8 @@ require_permission('platform_users_manage');
 $pdo = db();
 $branding = branding_settings($pdo);
 $isAdmin = is_admin_user();
+$rootId = superadmin_id();
+$selfId = (int)$_SESSION['app_user_id'];
 $error = '';
 $notice = '';
 $selectedId = (int)($_GET['edit'] ?? 0);
@@ -34,14 +36,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string)($_POST['action'] ?? '');
         $username = trim((string)($_POST['username'] ?? ''));
         $password = (string)($_POST['password'] ?? '');
+        $selectedId = $action === 'edit' ? (int)($_POST['user_id'] ?? 0) : 0;
+        $own = $selectedId === $selfId;
         try {
-            if (!preg_match('/^[\pL\pN._@-]{3,100}$/u', $username) || strtolower($username) === 'admin') {
+            if (!preg_match('/^[\pL\pN._@-]{3,100}$/u', $username) || (strtolower($username) === 'admin' && !($own && $isAdmin))) {
                 throw new InvalidArgumentException('Usuario de 3 a 100 caracteres. El nombre admin está reservado.');
             }
             if ($action === 'create') {
                 if (!$isAdmin) {
                     http_response_code(403);
-                    exit('Solo admin puede crear cuentas y establecer su contraseña.');
+                    exit('Solo el superadmin puede crear cuentas y establecer su contraseña.');
                 }
                 if (strlen($password) < 12 || strlen($password) > 72) throw new InvalidArgumentException('La contraseña debe tener entre 12 y 72 bytes.');
                 $hash = password_hash($password, PASSWORD_BCRYPT);
@@ -64,53 +68,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insert = $pdo->prepare("INSERT INTO dbo.sys_user ($columns) VALUES ($placeholders)");
                 $insert->execute($values);
                 audit_event('USER_CREATED', 'Se creó cuenta de plataforma: ' . $username, (int)$_SESSION['app_user_id']);
-                header('Location: users.php?creado=1', true, 303);
+                $created = $pdo->prepare('SELECT id FROM dbo.sys_user WHERE username = ?');
+                $created->execute([$username]);
+                header('Location: settings.php?tab=permisos&usuario=' . (int)$created->fetchColumn(), true, 303);
                 exit;
             }
 
             if ($action === 'edit') {
-                $selectedId = (int)($_POST['user_id'] ?? 0);
-                $lookup = $pdo->prepare("SELECT username FROM dbo.sys_user WHERE id = ? AND LOWER(username) <> N'admin'");
-                $lookup->execute([$selectedId]);
-                $oldUsername = $lookup->fetchColumn();
-                if (!$oldUsername) throw new InvalidArgumentException('No se encontró la cuenta o la cuenta admin está protegida.');
-                if ($password !== '' && !$isAdmin) {
+                if (($selectedId === $rootId && !$isAdmin) || ($password !== '' && !$isAdmin && !$own)) {
                     http_response_code(403);
-                    exit('Solo admin puede cambiar contraseñas.');
+                    exit('No puedes modificar esta cuenta o contraseña.');
+                }
+                $lookup = $pdo->prepare('SELECT username, user_pwd FROM dbo.sys_user WHERE id = ?');
+                $lookup->execute([$selectedId]);
+                $account = $lookup->fetch(PDO::FETCH_ASSOC);
+                if (!$account) throw new InvalidArgumentException('No se encontró la cuenta.');
+                $oldUsername = $account['username'];
+                if ($own) {
+                    $current = (string)($_POST['current_password'] ?? '');
+                    $stored = rtrim((string)$account['user_pwd']);
+                    if ($current === '' || !(password_verify($current, $stored)
+                        || (empty(password_get_info($stored)['algo']) && hash_equals($stored, $current)))) {
+                        throw new InvalidArgumentException('La contraseña actual es incorrecta.');
+                    }
                 }
                 $check = $pdo->prepare('SELECT COUNT(*) FROM dbo.sys_user WHERE username = ? AND id <> ?');
                 $check->execute([$username, $selectedId]);
                 if ((int)$check->fetchColumn() > 0) throw new InvalidArgumentException('Ese nombre de usuario ya está ocupado.');
 
+                $pdo->beginTransaction();
+                if ($isAdmin && $own && $username !== $oldUsername) {
+                    if (superadmin_registered()) {
+                        throw new InvalidArgumentException('Ya utilizaste el único cambio de nombre del superadmin.');
+                    }
+                    $pdo->exec('CREATE TABLE dbo.rh_superadmin (singleton tinyint PRIMARY KEY CHECK (singleton = 1), user_id bigint NOT NULL)');
+                    $pdo->prepare('INSERT INTO dbo.rh_superadmin (singleton, user_id) VALUES (1, ?)')->execute([$selfId]);
+                }
                 if ($password !== '') {
                     if (strlen($password) < 12 || strlen($password) > 72) throw new InvalidArgumentException('La contraseña nueva debe tener entre 12 y 72 bytes.');
                     $hash = password_hash($password, PASSWORD_BCRYPT);
                     check_password_hash_fits($pdo, $hash);
                     $update = $pdo->prepare('UPDATE dbo.sys_user SET username = ?, user_pwd = ? WHERE id = ?');
                     $update->execute([$username, $hash, $selectedId]);
-                    $_SESSION['user_password_flash'] = ['username' => $username, 'password' => $password];
                     $auditText = 'Se editó la cuenta ' . $oldUsername . ' como ' . $username . ' y se restableció su contraseña.';
                 } else {
                     $update = $pdo->prepare('UPDATE dbo.sys_user SET username = ? WHERE id = ?');
                     $update->execute([$username, $selectedId]);
                     $auditText = 'Se editó la cuenta ' . $oldUsername . ' como ' . $username . '.';
                 }
+                $pdo->commit();
+                if ($own) {
+                    session_regenerate_id(true);
+                    $_SESSION['app_username'] = $username;
+                } elseif ($password !== '') {
+                    $_SESSION['user_password_flash'] = ['username' => $username, 'password' => $password];
+                }
                 audit_event('USER_UPDATED', $auditText, (int)$_SESSION['app_user_id']);
-                header('Location: users.php?edit=' . $selectedId . '&guardado=1', true, 303);
+                header('Location: users.php?guardado=1', true, 303);
                 exit;
             }
             throw new InvalidArgumentException('Acción no válida.');
         } catch (Throwable $exception) {
-            $error = $exception instanceof InvalidArgumentException || $exception instanceof RuntimeException
-                ? $exception->getMessage() : 'No se pudo guardar el usuario. SQL dice: ' . $exception->getMessage();
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if ($exception instanceof PDOException) {
+                error_log($exception->getMessage());
+                $error = 'No se pudo guardar. Verifica el usuario y los permisos SQL. El primer cambio de nombre del superadmin requiere crear dbo.rh_superadmin.';
+            } else $error = $exception instanceof InvalidArgumentException || $exception instanceof RuntimeException
+                ? $exception->getMessage() : 'No se pudo guardar el usuario.';
         }
     }
 }
 
 $users = $pdo->query('SELECT id, username FROM dbo.sys_user ORDER BY username')->fetchAll(PDO::FETCH_ASSOC);
 $selectedUser = null;
-foreach ($users as $user) if ((int)$user['id'] === $selectedId && strtolower((string)$user['username']) !== 'admin') $selectedUser = $user;
-if (isset($_GET['creado'])) $notice = 'Cuenta creada en sys_user.';
+foreach ($users as $user) if ((int)$user['id'] === $selectedId && ($isAdmin || $selectedId !== $rootId)) $selectedUser = $user;
+$editingSelf = $selectedId === $selfId;
+$editingRoot = $editingSelf && $isAdmin;
+$nameLocked = $editingRoot && superadmin_registered();
 if (isset($_GET['guardado'])) $notice = 'Cambios guardados.';
 ?>
 <!doctype html>
@@ -120,15 +154,27 @@ body{font:15px system-ui;background:#f3f5f8;color:#17202a;margin:0}main{width:au
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('users'); ?>
 <h1>Usuarios de plataforma</h1>
+<section class="card"><h2>Mi cuenta · <?=h($_SESSION['app_username'])?></h2>
+<p><?=$isAdmin ? 'Superadmin' : 'Usuario con permisos delegados'?></p>
+<a href="users.php?edit=<?=$selfId?>">Editar mi cuenta</a></section>
 <?php if ($error && !$selectedUser): ?><p class="error"><?=h($error)?></p><?php endif; ?>
 <?php if ($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
 <?php if ($passwordFlash && $isAdmin): ?><section class="card"><h2>Contraseña nueva guardada</h2><p>Cuenta: <?=h($passwordFlash['username'])?></p><p class="password-value"><?=h($passwordFlash['password'])?></p><p class="hint">Solo se muestra esta vez. Guárdala ahora.</p></section><?php endif; ?>
-<?php if ($isAdmin): ?><section class="card"><h2>Crear cuenta</h2><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="create"><label>Usuario<input name="username" minlength="3" maxlength="100" required></label><label>Contraseña (12–72 caracteres)<span class="password-field"><input id="new-password" type="password" name="password" minlength="12" maxlength="72" required><button type="button" onclick="togglePassword('new-password',this)">Ver</button></span></label><button>Crear en sys_user</button></form><p class="hint">La contraseña se guarda con bcrypt. Solo admin puede establecerla.</p></section><?php endif; ?>
-<section class="card"><h2>Usuarios de sys_user</h2><table><thead><tr><th>ID</th><th>Usuario</th><th>Acción</th></tr></thead><tbody>
-<?php foreach ($users as $user): ?><tr><td><?=h($user['id'])?></td><td><?=h($user['username'])?></td><td><?php if (strtolower((string)$user['username']) === 'admin'): ?>Cuenta protegida<?php else: ?><a href="users.php?edit=<?=h($user['id'])?>">Editar</a><?php endif; ?></td></tr><?php endforeach; ?>
+<?php if ($isAdmin): ?><section class="card"><h2>Crear cuenta</h2><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="create"><label>Usuario<input name="username" minlength="3" maxlength="100" required></label><label>Contraseña (12–72 caracteres)<span class="password-field"><input id="new-password" type="password" name="password" minlength="12" maxlength="72" required><button type="button" onclick="togglePassword('new-password',this)">Ver</button></span></label><button>Crear y asignar permisos</button></form>
+<p class="hint">Para delegar la administración, crea una cuenta y marca los permisos de cada módulo. Solo el superadmin puede crear cuentas, restablecer contraseñas de terceros y asignar permisos.</p></section><?php endif; ?>
+<section class="card"><h2>Cuentas</h2><table><thead><tr><th>ID</th><th>Usuario</th><th>Acción</th></tr></thead><tbody>
+<?php foreach ($users as $user): $id = (int)$user['id']; ?>
+<tr><td><?=$id?></td><td><?=h($user['username'])?><?=$id === $rootId ? ' · Superadmin' : ''?></td><td>
+<?php if ($id === $rootId && !$isAdmin): ?>Cuenta protegida<?php else: ?>
+<a href="users.php?edit=<?=$id?>">Editar</a>
+<?php if ($isAdmin && $id !== $rootId): ?><a href="settings.php?tab=permisos&amp;usuario=<?=$id?>">Permisos</a><?php endif; ?>
+<?php endif; ?></td></tr><?php endforeach; ?>
 </tbody></table></section>
 <?php if ($selectedUser): ?><dialog class="card edit-dialog" open data-edit-dialog data-open-edit aria-labelledby="edit-user-title">
 <header class="edit-dialog-header"><h2 id="edit-user-title">Editar cuenta <?=h($selectedUser['username'])?></h2><a class="button button-secondary" data-close-edit href="users.php">Cerrar</a></header>
-<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="edit"><input type="hidden" name="user_id" value="<?=h($selectedUser['id'])?>"><label>Usuario<input name="username" value="<?=h($selectedUser['username'])?>" minlength="3" maxlength="100" required></label><?php if ($isAdmin): ?><label>Nueva contraseña (opcional; 12–72 caracteres)<span class="password-field"><input id="edit-password" type="password" name="password" minlength="12" maxlength="72" autocomplete="new-password"><button type="button" onclick="togglePassword('edit-password',this)">Ver</button></span></label><p class="hint">La contraseña anterior no se puede recuperar porque está cifrada. Déjalo vacío para conservarla; al establecer una nueva, admin la verá una sola vez después de guardar.</p><?php endif; ?><button>Guardar cambios</button></form></dialog><?php endif; ?>
-<p class="danger-note">Las contraseñas existentes no se pueden consultar. Solo admin puede crear cuentas y establecer contraseñas; al cambiarlas, la nueva se muestra una vez a admin.</p>
+<?php if ($error): ?><p class="error" role="alert"><?=h($error)?></p><?php endif; ?><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><input type="hidden" name="action" value="edit"><input type="hidden" name="user_id" value="<?=h($selectedUser['id'])?>"><label>Usuario<input name="username" value="<?=h($selectedUser['username'])?>" minlength="3" maxlength="100" required <?=$nameLocked ? 'readonly' : ''?>></label>
+<?php if ($editingRoot): ?>
+<p class="hint"><?=$nameLocked ? 'Ya usaste el cambio de nombre del superadmin. Solo puedes cambiar la contraseña.' : 'Solo puedes cambiar tu nombre de superadmin una vez. Al guardar un nombre distinto, quedará bloqueado. Cambiar solo la contraseña no consume esta oportunidad.'?></p>
+<?php endif; ?><?php if ($editingSelf): ?><label>Contraseña actual<input type="password" name="current_password" autocomplete="current-password" required></label><?php endif; ?>
+<?php if ($isAdmin || $editingSelf): ?><label>Nueva contraseña (opcional; 12–72 caracteres)<span class="password-field"><input id="edit-password" type="password" name="password" minlength="12" maxlength="72" autocomplete="new-password"><button type="button" onclick="togglePassword('edit-password',this)">Ver</button></span></label><p class="hint">Deja la nueva contraseña en blanco para conservar la actual.</p><?php endif; ?><button>Guardar cambios</button></form></dialog><?php endif; ?>
 </main><script>function togglePassword(id,button){const input=document.getElementById(id);input.type=input.type==='password'?'text':'password';button.textContent=input.type==='password'?'Ver':'Ocultar';}</script><script src="assets/edit-dialog.js" defer></script></body></html>

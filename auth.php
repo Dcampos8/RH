@@ -40,7 +40,7 @@ function require_login(): void
 function require_admin(): void
 {
     require_login();
-    if (strtolower((string)($_SESSION['app_username'] ?? '')) !== 'admin') {
+    if (!is_admin_user()) {
         http_response_code(403);
         exit('No tienes permiso para esta sección.');
     }
@@ -55,7 +55,7 @@ function permission_catalog(): array
         'employee_create' => 'Dar de alta empleados y cambiar su estatus',
         'schedule_view' => 'Ver horarios asignados',
         'schedule_manage' => 'Crear turnos y administrar horarios',
-        'platform_users_manage' => 'Crear cuentas de acceso',
+        'platform_users_manage' => 'Consultar y renombrar usuarios (sin crear cuentas ni cambiar contraseñas ajenas)',
         'settings_manage' => 'Cambiar configuración y marca del portal',
         'sync_run' => 'Ejecutar sincronización con el reloj',
         'overtime_capture' => 'Capturar horas extras del departamento asignado',
@@ -78,9 +78,27 @@ function permission_catalog(): array
     ];
 }
 
+function superadmin_registered(): bool
+{
+    return (bool)db()->query("SELECT OBJECT_ID(N'dbo.rh_superadmin', N'U')")->fetchColumn();
+}
+
+function superadmin_id(): int
+{
+    static $id = null;
+    if ($id === null) {
+        $sql = superadmin_registered()
+            ? 'SELECT user_id FROM dbo.rh_superadmin WHERE singleton = 1'
+            : "SELECT id FROM dbo.sys_user WHERE LOWER(username) COLLATE Latin1_General_100_BIN2 = N'admin'";
+        $id = (int)db()->query($sql)->fetchColumn();
+    }
+    return $id;
+}
+
 function is_admin_user(): bool
 {
-    return strtolower((string)($_SESSION['app_username'] ?? '')) === 'admin';
+    $id = (int)($_SESSION['app_user_id'] ?? 0);
+    return $id > 0 && $id === superadmin_id();
 }
 
 function current_user_permissions(): array

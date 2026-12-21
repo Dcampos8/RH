@@ -23,7 +23,7 @@ $descriptions = [
 $accountCount = null;
 if (is_admin_user()) {
     try {
-        $accountCount = (int)db()->query("SELECT COUNT(*) FROM dbo.sys_user WHERE LOWER(username) <> N'admin'")->fetchColumn();
+        $accountCount = (int)db()->query("SELECT COUNT(*) FROM dbo.sys_user WHERE id <> " . superadmin_id())->fetchColumn();
     } catch (Throwable $exception) {
         error_log('[Inicio: cuentas] ' . $exception->getMessage());
     }
