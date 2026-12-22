@@ -285,9 +285,10 @@ SQL);
                 $key = $shift['id'] . '|' . $day;
                 if (isset($seen[$key])) continue;
                 $seen[$key] = true;
-                [$entry, $exit] = attendance_shift_times($shift['shift_name'], $shift['inicio'], $shift['fin']);
-                $finish = new DateTimeImmutable($day . ' ' . ($entry && $exit ? $exit : '00:00:00'));
-                if (!$entry || !$exit || $exit < $entry) $finish = $finish->modify('+1 day');
+                [$entry] = attendance_shift_times($shift['shift_name'], $shift['inicio'], $shift['fin']);
+                $deadline = $entry
+                    ? (new DateTimeImmutable($day . ' ' . $entry))->modify('+' . $graceMinutes . ' minutes')
+                    : null;
                 $linkedExit = $nightExits[$key] ?? null;
                 if ($linkedExit !== null) {
                     $status = 'Salida nocturna';
@@ -295,12 +296,12 @@ SQL);
                 } elseif (!empty($holidays[$day]['no_laborable'])) {
                     $status = 'No laborable';
                     $reason = 'Día no laborable en el calendario.';
-                } elseif ($finish >= $now) {
+                } elseif ($deadline !== null && $now <= $deadline) {
                     $status = 'Entrada pendiente';
-                    $reason = $entry && $exit ? 'Turno sin concluir y sin checadas.' : 'Sin horario asignado. Se revisa al terminar el día.';
+                    $reason = 'Entrada pendiente hasta las ' . $deadline->format('H:i') . ' (incluye tolerancia).';
                 } else {
                     $status = 'Ausentismo';
-                    $reason = $entry && $exit ? 'Turno concluido sin marcas vinculadas' : 'Día concluido sin checadas y sin horario asignado';
+                    $reason = $deadline ? 'Sin checadas después de la tolerancia de entrada.' : 'Sin checadas ni hora de entrada asignada.';
                 }
                 $department = (string)$shift['departamento'];
                 if ($department !== '') $departments[$department] = $department;
