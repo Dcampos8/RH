@@ -12,6 +12,8 @@ $from = is_string($_GET['desde'] ?? null) ? $_GET['desde'] : $today;
 $to = is_string($_GET['hasta'] ?? null) ? $_GET['hasta'] : $today;
 $states = [
     'A tiempo' => '#187b68', 'Retardo' => '#ad5516', 'Ausentismo' => '#b33449',
+    'Entrada pendiente' => '#997000', 'Salida nocturna' => '#345987',
+    'No laborable' => '#627342',
     'Sin entrada' => '#7555a8', 'Sin horario' => '#52677f',
 ];
 $selected = is_string($_GET['estatus'] ?? null) && isset($states[$_GET['estatus']]) ? $_GET['estatus'] : '';
@@ -31,7 +33,7 @@ try {
     }
     $stmt = $pdo->prepare("SELECT COALESCE(NULLIF(LTRIM(RTRIM(d.dept_name)), ''), N'Sin departamento') AS departamento,
         COUNT_BIG(*) AS checadas
-        FROM dbo.att_punches p LEFT JOIN dbo.hr_employee e ON e.id=p.emp_id
+        FROM dbo.att_punches p JOIN dbo.hr_employee e ON e.id=p.emp_id AND e.emp_active = 1
         LEFT JOIN dbo.hr_department d ON d.id=e.emp_dept
         WHERE p.punch_time>=? AND p.punch_time<? GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(d.dept_name)), ''), N'Sin departamento')
         ORDER BY checadas DESC, departamento");

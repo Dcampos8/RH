@@ -70,7 +70,7 @@ OUTER APPLY (
   ORDER BY assignment.valid_from DESC, assignment.id DESC
 ) AS prev_es
 LEFT JOIN dbo.att_shift AS ps ON ps.id = COALESCE(prev_dd.shift_ID, prev_es.shift_id)
-WHERE p.punch_time >= :desde AND p.punch_time < :limite
+WHERE e.emp_active = 1 AND p.punch_time >= :desde AND p.punch_time < :limite
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
     $graceMinutes = attendance_grace_minutes($pdo) ?? 10;
@@ -126,17 +126,15 @@ SQL;
 
     $allRows = [];
     $marked = [];
-    foreach ($groups as $marks) {
-        $firstMark = $marks[0];
-        $shiftDate = $firstMark['fecha'];
-        if (!empty($firstMark['solo_salida'])) {
-            $shiftDate = (new DateTimeImmutable($shiftDate))->modify('-1 day')->format('Y-m-d');
-        }
-        $marked[$firstMark['emp_id'] . '|' . $shiftDate] = true;
-    }
+    $nightExits = [];
     $departments = [];
     foreach ($groups as $punches) {
         $first = $punches[0];
+        // A morning checkout can belong to a shift that started the previous day.
+        if (!empty($first['solo_salida'])) {
+            $nightDate = (new DateTimeImmutable($first['fecha']))->modify('-1 day')->format('Y-m-d');
+            $nightExits[$first['emp_id'] . '|' . $nightDate] = end($punches)['punch_time'];
+        }
         if ($first['fecha'] > $to) {
             continue;
         }
@@ -161,6 +159,10 @@ SQL;
                 continue;
             }
             $reportDate = $exitDate;
+        }
+        $marked[$first['emp_id'] . '|' . $reportDate] = true;
+        if ($exitAt && $exitAt->format('Y-m-d') !== $reportDate) {
+            $nightExits[$first['emp_id'] . '|' . $exitAt->format('Y-m-d')] = $exitAt->format('Y-m-d H:i:s');
         }
         $entryOnReportDate = !$exitOnly && $firstAt->format('Y-m-d') === $reportDate;
         $mealOut = $toTime($punches, $summary['meal_out_index'] ?? null);
@@ -231,7 +233,7 @@ SQL;
         ];
     }
 
-    if (in_array($filterStatus, ['todos', 'ausencia'], true)) {
+    if (in_array($filterStatus, ['todos', 'ausencia', 'sin_entrada', 'sin_checadas'], true)) {
         require_once __DIR__ . '/calendar_dates.php';
         $now = new DateTimeImmutable();
         $last = min($end, $now->setTime(0, 0));
@@ -281,22 +283,35 @@ SQL);
             while ($shift = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $day = $shift['fecha'];
                 $key = $shift['id'] . '|' . $day;
-                if (isset($seen[$key]) || !empty($holidays[$day]['no_laborable'])) continue;
+                if (isset($seen[$key])) continue;
                 $seen[$key] = true;
                 [$entry, $exit] = attendance_shift_times($shift['shift_name'], $shift['inicio'], $shift['fin']);
                 $finish = new DateTimeImmutable($day . ' ' . ($entry && $exit ? $exit : '00:00:00'));
                 if (!$entry || !$exit || $exit < $entry) $finish = $finish->modify('+1 day');
-                if ($finish >= $now) continue;
+                $linkedExit = $nightExits[$key] ?? null;
+                if ($linkedExit !== null) {
+                    $status = 'Salida nocturna';
+                    $reason = 'Salida vinculada al turno nocturno del ' . $linkedExit . '. Se contabiliza una sola vez.';
+                } elseif (!empty($holidays[$day]['no_laborable'])) {
+                    $status = 'No laborable';
+                    $reason = 'Día no laborable en el calendario.';
+                } elseif ($finish >= $now) {
+                    $status = 'Entrada pendiente';
+                    $reason = $entry && $exit ? 'Turno sin concluir y sin checadas.' : 'Sin horario asignado. Se revisa al terminar el día.';
+                } else {
+                    $status = 'Ausentismo';
+                    $reason = $entry && $exit ? 'Turno concluido sin marcas vinculadas' : 'Día concluido sin checadas y sin horario asignado';
+                }
                 $department = (string)$shift['departamento'];
                 if ($department !== '') $departments[$department] = $department;
                 $allRows[] = [
                     'fecha' => $day, 'entrada_fecha' => null, 'empleado' => trim($shift['emp_firstname'] . ' ' . $shift['emp_lastname']),
                     'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: ($entry ?: 'Sin horario'),
-                    'estado' => 'Ausentismo', 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
-                    'entrada' => '—', 'salida' => '—', 'salida_comida' => '—', 'regreso_comida' => '—',
+                    'estado' => $status, 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
+                    'entrada' => '—', 'salida' => $linkedExit ? (new DateTimeImmutable($linkedExit))->format('d/m H:i:s') : '—', 'salida_comida' => '—', 'regreso_comida' => '—',
                     'entrada_extra' => '—', 'salida_extra' => '—', 'tiempo_extra' => '—', 'comida' => '—',
                     'has_meal' => false, 'has_overtime' => false, 'detalle_marcas' => [],
-                    'marcas_originales' => [], 'diagnostico' => ['Motivo' => $entry && $exit ? 'Turno concluido sin marcas vinculadas' : 'Día concluido sin checadas y sin horario asignado'],
+                    'marcas_originales' => [], 'diagnostico' => ['Motivo' => $reason],
                 ];
             }
         }
@@ -316,6 +331,8 @@ SQL);
     $rows = [];
     foreach ($allRows as $r) {
         $keep = match ($filterStatus) {
+            'sin_checadas' => $r['cantidad'] === 0 && $r['salida'] === '—',
+            'sin_entrada' => $r['entrada'] === '—',
             'ausencia' => $r['estado'] === 'Ausentismo',
             'retardo' => $r['estado'] === 'Retardo',
             'a_tiempo' => $r['estado'] === 'A tiempo',
