@@ -56,7 +56,8 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
             $xml = new DOMDocument('1.0', 'UTF-8');
             $worksheet = $xml->appendChild($xml->createElementNS($ns, 'worksheet'));
             $cols = $worksheet->appendChild($xml->createElementNS($ns, 'cols'));
-            foreach ($rows[0] as $column => $label) {
+            $labels = $rows[0];
+            foreach ($labels as $column => $label) {
                 $col = $cols->appendChild($xml->createElementNS($ns, 'col'));
                 $col->setAttribute('min', (string)($column + 1));
                 $col->setAttribute('max', (string)($column + 1));
@@ -74,9 +75,10 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
                     $cell = $line->appendChild($xml->createElementNS($ns, 'c'));
                     if ($attendanceFormat || $firstSheetTitle !== null) {
                         $header = $rowIndex <= (int)$hasTitle;
-                        $cell->setAttribute('s', $header ? '1' : ($attendanceFormat && $column === 12 ? '3' : '2'));
+                        $money = ($attendanceFormat && $column === 12) || str_ends_with((string)($labels[$column] ?? ''), ' MXN');
+                        $cell->setAttribute('s', $header ? '1' : ($money ? '3' : '2'));
                     }
-                    if (is_int($value)) {
+                    if (is_int($value) || is_float($value)) {
                         $cell->appendChild($xml->createElementNS($ns, 'v'))->textContent = (string)$value;
                     } else {
                         $cell->setAttribute('t', 'inlineStr');

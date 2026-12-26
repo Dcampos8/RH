@@ -41,6 +41,14 @@ Al cerrar una vacante se guarda una copia de sus datos en el periodo correspondi
 
 Ejecuta `sql/portal_improvements.sql` después de las migraciones de Horas extras y permisos. Habilita el calendario desde **Configuración → Permisos**. El calendario registra fechas internas según su tipo. La aprobación por lote está desactivada por defecto y solo se habilita con el permiso **Aprobar o rechazar horas extras** en una cuenta asignable. Las vacantes por vencer en Inicio requieren la versión de `sql/interviews.sql` que agrega el vencimiento por periodo.
 
+## Reporte semanal para Nóminas
+
+En instalaciones existentes con Horas extras ejecuta `sql/prenomina.sql` en CHECADOR. Asigna los permisos de Reporte para Nóminas desde Configuración. El segundo permiso requiere el de captura y permite cambiar el día inicial para todo RH, cerrar y reabrir cortes. Las instalaciones nuevas con Horas extras ya incluyen el script.
+
+Elige cualquier fecha de la semana. El corte inicial abarca viernes a jueves. Si cambia el inicio, se conservan los periodos guardados y la semana de transición puede ser más corta. Los borradores actualizan las extras aprobadas de H_EXTRAS por ID de ADMP24. Corrige extras sin identificador o monto antes de exportar. Con permiso de consulta del checador se muestran incidencias de referencia. Verifica las justificaciones antes de registrar descuentos manuales.
+
+El cierre congela los movimientos y la reapertura vuelve a consultar las extras. Descarga el Excel cerrado para entregar a Nóminas. La diferencia en MXN solo suma pagos adicionales y resta descuentos. No incluye sueldo ni impuestos.
+
 ## Horas extras
 
 Desde **Horas extras**, el botón **Descargar Excel** exporta los registros visibles para la cuenta en las fechas elegidas. Usa la plantilla TV-PG-7.1.2-R04 incluida en `assets/overtime-report.xlsx`, con una hoja por departamento. Cada hoja incluye todas las fechas desde «Desde» hasta «Hasta», sin cortes semanales. En **Configurar semanas por departamento** puedes editar y eliminar reglas del historial inicial sin cambiar las fechas del Excel ni las horas guardadas. El servidor PHP requiere las extensiones `zip` y `dom` y permiso de escritura en su directorio temporal.

@@ -49,6 +49,8 @@ function require_admin(): void
 function permission_catalog(): array
 {
     return [
+        'payroll_manage' => 'Capturar pagos y descuentos y exportar el reporte',
+        'payroll_close' => 'Configurar semana, cerrar y reabrir (requiere gestión)',
         'checador_module_view' => 'Acceder al módulo Checador',
         'report_view' => 'Ver reportes y exportar a CSV',
         'employee_view' => 'Ver empleados del checador',
@@ -141,6 +143,7 @@ function has_permission(string $permission): bool
     if (!array_key_exists($permission, permission_catalog())) return false;
     $installed = portal_database_config()['installed_permissions'] ?? null;
     if ($installed !== null && !in_array($permission, $installed, true)
+        && !(in_array($permission, ['payroll_manage','payroll_close'], true) && in_array('overtime_review', $installed, true))
         && !($permission === 'overtime_edit' && in_array('overtime_capture', $installed, true))) return false;
     if ($permission === 'overtime_approve' && is_admin_user()) return false;
     if (is_admin_user()) return true;
@@ -170,6 +173,7 @@ function default_user_route(): string
         'seniority_view' => 'antiguedad.php',
         'interviews_view' => 'entrevistas.php',
         'overtime_capture' => 'horas_extras.php',
+        'payroll_manage' => 'prenomina.php',
         'overtime_review' => 'horas_extras.php',
         'calendar_view' => 'calendario.php',
         'credentials_view' => 'licencias_aptos.php',

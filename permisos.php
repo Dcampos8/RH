@@ -20,6 +20,7 @@ if (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'permisos.php' && $_SE
 
 $pdo = db();
 $catalog = permission_catalog();
+$payrollReady = (bool)$pdo->query("SELECT COL_LENGTH('dbo.rh_user_permissions','payroll_close')")->fetchColumn();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
 $users = [];
@@ -107,6 +108,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
                 }
             }
 
+            if (!$payrollReady) unset($values['payroll_manage'], $values['payroll_close']);
+            elseif ($values['payroll_close']) $values['payroll_manage'] = 1;
             if (!$overtimeReady) {
                 unset($values['overtime_capture'], $values['overtime_review'], $values['overtime_periods']);
             }
@@ -229,6 +232,7 @@ if ($selectedId > 0) {
 }
 $branding = branding_settings($pdo);
 $groups = [
+    ['payroll','Reporte para Nóminas', $payrollReady ? ['payroll_manage','payroll_close'] : [], 'prenomina.sql'],
     ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'], null],
     ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : [], $deleteReady ? ['overtime_delete'] : [], $editReady ? ['overtime_edit'] : []) : [], 'overtime.sql'],
     ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
@@ -244,6 +248,7 @@ $dependencies = [
     'employee_create'=>'employee_view', 'schedule_manage'=>'schedule_view',
     'legal_notifications_manage'=>'legal_notifications_view', 'interviews_manage'=>'interviews_view',
     'calendar_manage'=>'calendar_view', 'vacations_manage'=>'vacations_view', 'overtime_approve'=>'overtime_review',
+    'payroll_close'=>'payroll_manage',
 ];
 ?>
 <!doctype html>

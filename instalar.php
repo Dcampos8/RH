@@ -99,6 +99,10 @@ function install_portal(array $modules, array $selected, string $server, string 
         $scripts = [...$scripts, ...$modules[$key][1]];
         $permissions = [...$permissions, ...$modules[$key][2]];
     }
+    if (in_array('overtime', $selected, true)) {
+        $scripts[] = 'prenomina.sql';
+        array_push($permissions, 'payroll_manage', 'payroll_close');
+    }
     $batches = [];
     $databases = ['CHECADOR'];
     foreach (array_unique([...$scripts, 'portal_improvements.sql']) as $file) {

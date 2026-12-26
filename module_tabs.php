@@ -23,6 +23,7 @@ function portal_modules(): array
         ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
         ['access', 'Entrega de accesos', 'entrega_accesos.php', is_admin_user()],
         ['overtime', 'Horas extras', 'horas_extras.php', has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')],
+        ['payroll', 'Reporte para Nóminas', 'prenomina.php', has_permission('payroll_manage')],
         ['anniversaries', 'Cumpleaños y aniversarios', 'aniversarios.php', has_permission('anniversaries_view')],
         ['interviews', 'Entrevistas y vacantes', 'entrevistas.php', has_permission('interviews_view')],
         ['seniority', 'Antigüedad del personal', 'antiguedad.php', has_permission('seniority_view')],
@@ -54,6 +55,7 @@ function render_module_tabs(string $activeModule): void
 
 function portal_icon(string $name): string
 {
+    if ($name === 'payroll') $name = 'overtime';
     $paths = [
         'access' => '<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>',
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',

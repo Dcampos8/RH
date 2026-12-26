@@ -13,6 +13,7 @@ $descriptions = [
     'checador' => 'Asistencia, checadas y horarios.',
     'access' => 'Consulta e impresión individual de accesos del checador y ADMP24.',
     'overtime' => 'Capturas y consulta de horas extras.',
+    'payroll' => 'Incidencias, importes estimados y cierre de periodos.',
     'anniversaries' => 'Cumpleaños y aniversarios laborales.',
     'interviews' => 'Seguimiento de aspirantes y vacantes.',
     'seniority' => 'Antigüedad del personal a la fecha de corte.',
