@@ -259,7 +259,7 @@ foreach ($people as $r) if ((string)$r[0]===$selected) $person=$r;
 <div><b><?=payroll_money($total[4])?></b><br>Descuentos</div>
 <div><b><?=payroll_money($total[5])?></b><br>Diferencia MXN</div>
 </section>
-<p><strong>Horas extra aprobadas del corte · <?=number_format($total[12],2)?> h · <?=payroll_money($total[14])?></strong> incluidas en pagos.</p><p>Personal activo de ADMP24 · Extras aprobadas, movimientos de RH y descuentos por retardo. Faltas y omisiones quedan sin importe. Las vacaciones ya pagadas se muestran aparte.</p>
+<p><strong>Horas extra capturadas del corte · <?=number_format($total[12],2)?> h · <?=payroll_money($total[14])?></strong> incluidas en pagos.</p><p>Personal activo de ADMP24 · Extras capturadas, movimientos de RH y descuentos por retardo. Faltas y omisiones quedan sin importe. Las vacaciones ya pagadas se muestran aparte.</p>
 <?php if ($notes): ?><p role="alert"><?=count($notes)?> observaciones fuera de los totales. <a href="#notas">Revisar</a></p><?php endif ?>
 <?php foreach ($issues as $issue): ?><p role="alert"><?=h($issue)?></p><?php endforeach ?>
 <form class="cut" method="post" action="?desde=<?=h($from)?>">
@@ -312,7 +312,7 @@ foreach ($people as $r) if ((string)$r[0]===$selected) $person=$r;
 <a href="?desde=<?=h($from)?>">Volver al resumen</a>
 <h2><?=h($person[1])?> · <?=h($person[0])?></h2>
 <p><?=h($person[2])?> · Pagos <?=payroll_money($person[3])?> · Descuentos <?=payroll_money($person[4])?></p>
-<p>Retardos <?=$person[6]?> · Minutos cobrables <?=$person[7]?> · Faltas <?=$person[8]?> · Omisiones <?=$person[9]+$person[10]?> · Días en periodo vacacional <?=$person[11]?> · Horas extra aprobadas <?=number_format($person[12],2)?> h · <?=payroll_money($person[14])?> incluidas en pagos</p>
+<p>Retardos <?=$person[6]?> · Minutos cobrables <?=$person[7]?> · Faltas <?=$person[8]?> · Omisiones <?=$person[9]+$person[10]?> · Días en periodo vacacional <?=$person[11]?> · Horas extra capturadas <?=number_format($person[12],2)?> h · <?=payroll_money($person[14])?> incluidas en pagos</p>
 <?php if (!$closed): ?><p>Al justificar una incidencia del checador, se conserva el motivo y se excluye su descuento automático.</p><?php endif ?>
 <?php foreach (['Movimientos','Vacaciones ya pagadas'] as $title):
 if (!isset($tables[$title])) continue;

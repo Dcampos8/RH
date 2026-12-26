@@ -39,7 +39,7 @@ function payroll_window(string $date, int $weekday, array $periods): array
 
 function payroll_tables(array $entries, array $catalog = []): array
 {
-    $summary = [['ID ADMP','Empleado','Departamento','Pagos MXN','Descuentos MXN','Diferencia MXN','Retardos','Min. cobrables','Faltas','Sin entrada','Sin salida','Días en periodo vacacional','Horas extra aprobadas','Retardos MXN','Horas extra MXN']];
+    $summary = [['ID ADMP','Empleado','Departamento','Pagos MXN','Descuentos MXN','Diferencia MXN','Retardos','Min. cobrables','Faltas','Sin entrada','Sin salida','Días en periodo vacacional','Horas extra capturadas','Retardos MXN','Horas extra MXN']];
     $detail = [['Fecha','ID ADMP','Empleado','Departamento','Concepto','Motivo','Horas','Pagos MXN','Descuentos MXN','Origen']];
     $groups = $counts = [];
     foreach ($catalog as $id=>[$name,$area]) $groups[$id] = [(string)$id,$name,$area,0,0];
@@ -96,7 +96,7 @@ function payroll_sources(PDO $pdo, string $from, string $to): array
         ? ' AND rh_deleted_at IS NULL' : '';
     $stmt = $pdo->prepare("SELECT id, CONVERT(char(10),fecha,23) AS dia, rh_admp_employee_id AS code,
         nombre_empleado, horas, monto, motivo FROM H_EXTRAS.dbo.horas_extras
-        WHERE fecha >= ? AND fecha < DATEADD(day,1,CAST(? AS date)) AND rh_review_status='approved'
+        WHERE fecha >= ? AND fecha < DATEADD(day,1,CAST(? AS date)) AND (rh_review_status IS NULL OR rh_review_status <> 'rejected')
         $active ORDER BY fecha,id");
     $stmt->execute([$from,$to]);
     $entries = $issues = $notes = [];
