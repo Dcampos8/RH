@@ -39,18 +39,18 @@ function payroll_window(string $date, int $weekday, array $periods): array
 
 function payroll_tables(array $entries, array $catalog = []): array
 {
-    $summary = [['ID ADMP','Empleado','Departamento','Pagos MXN','Descuentos MXN','Diferencia MXN','Retardos','Min. cobrables','Faltas','Sin entrada','Sin salida','Días en periodo vacacional','Horas extra aprobadas','Retardos MXN']];
+    $summary = [['ID ADMP','Empleado','Departamento','Pagos MXN','Descuentos MXN','Diferencia MXN','Retardos','Min. cobrables','Faltas','Sin entrada','Sin salida','Días en periodo vacacional','Horas extra aprobadas','Retardos MXN','Horas extra MXN']];
     $detail = [['Fecha','ID ADMP','Empleado','Departamento','Concepto','Motivo','Horas','Pagos MXN','Descuentos MXN','Origen']];
     $groups = $counts = [];
     foreach ($catalog as $id=>[$name,$area]) $groups[$id] = [(string)$id,$name,$area,0,0];
-    $totals = array_fill(0,8,0);
+    $totals = array_fill(0,9,0);
     $payments = $discounts = 0;
     foreach ($entries as $entry) {
         [$date,$id,$name,$area,$concept,$reason,$hours,$pay,$discount,$source] = $entry;
         $groups[$id] ??= [$id,$name,$area,0,0];
         $groups[$id][3] += $pay;
         $groups[$id][4] += $discount;
-        $counts[$id] ??= array_fill(0,8,0);
+        $counts[$id] ??= array_fill(0,9,0);
         $index = array_search($concept,['Retardo',null,'Falta','Sin entrada','Sin salida','Vacaciones'],true);
         if ($index !== false && in_array($source,['Checador','ADMP24'],true)) {
             $counts[$id][$index]++;
@@ -59,20 +59,25 @@ function payroll_tables(array $entries, array $catalog = []): array
                 $counts[$id][7] += $discount;
             }
         }
-        if (str_starts_with($source,'Extra #')) $counts[$id][6] += (int)round($hours*100);
+        if (str_starts_with($source,'Extra #')) {
+            $counts[$id][6] += (int)round($hours*100);
+            $counts[$id][8] += $pay;
+        }
         $payments += $pay;
         $discounts += $discount;
         $detail[] = [$date,$id,$name,$area,$concept,$reason,$hours,$pay/100,$discount/100,$source];
     }
     foreach ($groups as [$id,$name,$area,$p,$d]) {
-        $values = $counts[$id] ?? array_fill(0,8,0);
+        $values = $counts[$id] ?? array_fill(0,9,0);
         foreach ($values as $i=>$v) $totals[$i] += $v;
         $values[6] /= 100;
         $values[7] /= 100;
+        $values[8] /= 100;
         $summary[] = [$id,$name,$area,$p/100,$d/100,($p-$d)/100,...$values];
     }
     $totals[6] /= 100;
     $totals[7] /= 100;
+    $totals[8] /= 100;
     $summary[] = ['','Total','',$payments/100,$discounts/100,($payments-$discounts)/100,...$totals];
     return ['Resumen'=>$summary,'Movimientos'=>$detail];
 }

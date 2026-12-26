@@ -259,7 +259,7 @@ foreach ($people as $r) if ((string)$r[0]===$selected) $person=$r;
 <div><b><?=payroll_money($total[4])?></b><br>Descuentos</div>
 <div><b><?=payroll_money($total[5])?></b><br>Diferencia MXN</div>
 </section>
-<p>Personal activo de ADMP24 · Extras aprobadas, movimientos de RH y descuentos por retardo. Faltas y omisiones quedan sin importe. Las vacaciones ya pagadas se muestran aparte.</p>
+<p><strong>Horas extra aprobadas del corte · <?=number_format($total[12],2)?> h · <?=payroll_money($total[14])?></strong> incluidas en pagos.</p><p>Personal activo de ADMP24 · Extras aprobadas, movimientos de RH y descuentos por retardo. Faltas y omisiones quedan sin importe. Las vacaciones ya pagadas se muestran aparte.</p>
 <?php if ($notes): ?><p role="alert"><?=count($notes)?> observaciones fuera de los totales. <a href="#notas">Revisar</a></p><?php endif ?>
 <?php foreach ($issues as $issue): ?><p role="alert"><?=h($issue)?></p><?php endforeach ?>
 <form class="cut" method="post" action="?desde=<?=h($from)?>">
@@ -295,14 +295,14 @@ foreach ($people as $r) if ((string)$r[0]===$selected) $person=$r;
 </select></label></div>
 <p>Selecciona un nombre para revisar sus incidencias. Los totales y el Excel abarcan el corte completo.</p>
 <div class="sheet"><table><thead><tr>
-<?php foreach ([0,1,2,3,4,5] as $col): ?><th><?=h($tables['Resumen'][0][$col])?></th><?php endforeach ?>
+<?php foreach ([0,1,2,12,14,3,4,5] as $col): ?><th><?=h($tables['Resumen'][0][$col])?></th><?php endforeach ?>
 </tr></thead><tbody>
 <?php foreach ($people as $r): $hasMoney = $r[3]!=0 || $r[4]!=0; ?>
 <tr data-mode="<?=$hasMoney?'importe':'cero'?>" <?=$hasMoney?'':'hidden'?> class="<?=(string)$r[0]===$selected?'current':''?>">
 <td><?=h($r[0])?></td>
 <td><a href="?desde=<?=h($from)?>&amp;persona=<?=rawurlencode((string)$r[0])?>#persona"><?=h($r[1])?></a></td>
 <td><?=h($r[2])?></td>
-<?php foreach ([3,4,5] as $col): ?><td class="money"><?=payroll_money($r[$col])?></td><?php endforeach ?>
+<td class="money"><?=number_format($r[12],2)?></td><?php foreach ([14,3,4,5] as $col): ?><td class="money"><?=payroll_money($r[$col])?></td><?php endforeach ?>
 </tr><?php endforeach ?>
 </tbody></table></div>
 <p id="vacio" <?=$withMoney?'hidden':''?>>Sin coincidencias. Cambia el filtro para revisar movimientos sin importe.</p>
@@ -312,7 +312,7 @@ foreach ($people as $r) if ((string)$r[0]===$selected) $person=$r;
 <a href="?desde=<?=h($from)?>">Volver al resumen</a>
 <h2><?=h($person[1])?> · <?=h($person[0])?></h2>
 <p><?=h($person[2])?> · Pagos <?=payroll_money($person[3])?> · Descuentos <?=payroll_money($person[4])?></p>
-<p>Retardos <?=$person[6]?> · Minutos cobrables <?=$person[7]?> · Faltas <?=$person[8]?> · Omisiones <?=$person[9]+$person[10]?> · Días en periodo vacacional <?=$person[11]?> · Horas extra <?=$person[12]?></p>
+<p>Retardos <?=$person[6]?> · Minutos cobrables <?=$person[7]?> · Faltas <?=$person[8]?> · Omisiones <?=$person[9]+$person[10]?> · Días en periodo vacacional <?=$person[11]?> · Horas extra aprobadas <?=number_format($person[12],2)?> h · <?=payroll_money($person[14])?> incluidas en pagos</p>
 <?php if (!$closed): ?><p>Al justificar una incidencia del checador, se conserva el motivo y se excluye su descuento automático.</p><?php endif ?>
 <?php foreach (['Movimientos','Vacaciones ya pagadas'] as $title):
 if (!isset($tables[$title])) continue;
