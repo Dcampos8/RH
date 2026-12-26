@@ -12,11 +12,12 @@ GO
 IF OBJECT_ID('dbo.rh_payroll','U') IS NULL
 CREATE TABLE dbo.rh_payroll (
     starts date NOT NULL PRIMARY KEY,
-    ends date NOT NULL CHECK(ends >= starts),
+    ends date NOT NULL,
     revision int NOT NULL,
     payload nvarchar(max) NOT NULL,
     closed_by int NULL,
-    closed_at datetime2 NULL
+    closed_at datetime2 NULL,
+    CONSTRAINT CK_rh_payroll_dates CHECK (ends >= starts)
 );
 GO
 IF COL_LENGTH('dbo.rh_user_permissions','payroll_manage') IS NULL
