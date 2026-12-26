@@ -20,5 +20,5 @@ function vacation_employees(): array
 {
     return db_admp24()->query("SELECT e.id_empleado, LTRIM(RTRIM(e.nombre)) AS nombre, d.departamento
         FROM dbo.cat_empleados e LEFT JOIN dbo.cat_departamentos d ON d.id_departamento = e.id_departamento
-        ORDER BY nombre, e.id_empleado")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+        WHERE e.estatus = 'A' ORDER BY nombre, e.id_empleado")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
 }

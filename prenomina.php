@@ -48,22 +48,47 @@ try {
     $closed = isset($record['closed_by']);
     $revision = (int)($record['revision'] ?? 0);
     $state = $record ? json_decode($record['payload'],true,512,JSON_THROW_ON_ERROR) : ['manual'=>[]];
-    $issues = $catalog = $attendance = [];
+    $issues = $catalog = $paid = $notes = [];
     if ($closed) {
+        foreach ($state['required'] ?? [] as $permission) require_permission($permission);
         $entries = $state['snapshot'];
+        $catalog = $state['catalog'] ?? [];
+        $paid = $state['paid'] ?? [];
+        $notes = $state['notes'] ?? [];
     } else {
-        [$catalog,$extras,$issues] = payroll_sources($pdo,$from,$to);
-        $entries = $extras;
-        foreach ($state['manual'] as $key=>$item) $entries[$key] = $item;
-        if (has_permission('report_view') && !$post && !isset($_GET['excel']) && $pdo->query("SELECT OBJECT_ID('dbo.rh_employee_schedule','U')")->fetchColumn()) {
-            foreach (build_attendance_report($pdo,$from,$to)['rows'] as $r) {
-                if (in_array($r['estado'],['Retardo','Ausentismo','Sin entrada'],true)) {
-                    $attendance[] = [$r['fecha'],$r['pin'],$r['empleado'],$r['departamento'],$r['estado'],$r['minutos'],$r['descuento']];
-                }
+        [$catalog,$entries,$issues,$notes] = payroll_sources($pdo,$from,$to);
+        $manual = [];
+        foreach ($state['manual'] as $key=>$item) {
+            if (!isset($catalog[$item[1]])) {
+                $notes[] = "Movimiento RH excluido. Nómina {$item[1]} sin empleado activo.";
+                continue;
             }
+            $manual[$key] = $item;
         }
+        $vacations = [];
+        $admp = db_admp24();
+        $required = [];
+        if ($admp->query("SELECT OBJECT_ID('dbo.vacaciones_periodos','U')")->fetchColumn()) {
+            $required[] = 'vacations_view';
+            if (!has_permission('vacations_view')) $issues[] = 'Falta permiso para consultar vacaciones. Reporte parcial.';
+            else [$vacations,$paid] = payroll_vacations($admp,$from,$to,$catalog);
+        } else $notes[] = 'Vacaciones no disponibles en ADMP24.';
+        $entries += $vacations;
+        if ($pdo->query("SELECT OBJECT_ID('dbo.rh_employee_schedule','U')")->fetchColumn()) {
+            $required[] = 'report_view';
+            if (!has_permission('report_view')) $issues[] = 'Falta permiso de consulta del checador. Reporte parcial.';
+            elseif (!in_array('vacations_view',$required,true) || has_permission('vacations_view')) {
+                $duplicates = $pdo->query("SELECT emp_pin,COUNT(*) FROM dbo.hr_employee WHERE emp_active=1
+                    GROUP BY emp_pin HAVING COUNT(*)>1")->fetchAll(PDO::FETCH_KEY_PAIR);
+                $rows = build_attendance_report($pdo,$from,$to)['rows'];
+                $entries += payroll_incidents($rows,$catalog,$duplicates,$vacations,$manual,$state['excused'] ?? [],$notes);
+            }
+        } else $notes[] = 'Checador no disponible.';
+        $entries += $manual;
+        uasort($entries,static fn($a,$b)=>[$a[2],$a[0],$a[4]] <=> [$b[2],$b[0],$b[4]]);
+        sort($notes);
     }
-    $version = hash('sha256',serialize([$from,$to,$revision,$entries,$issues]));
+    $version = hash('sha256',serialize([$from,$to,$revision,$entries,$issues,$catalog,$paid,$notes]));
     if ($post) {
         if (!hash_equals($version,(string)($_POST['version'] ?? ''))) {
             throw new InvalidArgumentException('El reporte cambió. Recarga y revisa los importes.');
@@ -89,18 +114,33 @@ try {
                 }
                 $state['manual'][bin2hex(random_bytes(12))] = $item;
                 break;
+            case 'excuse':
+            case 'restore':
+                $key = (string)($_POST['key'] ?? '');
+                if (!str_starts_with($key,'clock|') || !isset($entries[$key])) throw new InvalidArgumentException('Incidencia inválida.');
+                if ($action==='restore') unset($state['excused'][$key]);
+                else {
+                    $reason = trim((string)($_POST['reason'] ?? ''));
+                    if ($reason==='' || mb_strlen($reason)>200) throw new InvalidArgumentException('Indica el motivo de justificación.');
+                    $state['excused'][$key] = "$reason (RH #$uid)";
+                }
+                break;
             case 'remove':
                 $key = (string)($_POST['key'] ?? '');
                 if (!isset($state['manual'][$key])) throw new InvalidArgumentException('Movimiento inválido.');
                 unset($state['manual'][$key]);
                 break;
             case 'close':
-                if (!$authorize || !$entries || $issues) throw new InvalidArgumentException('No se puede cerrar el periodo.');
+                if (!$authorize || (!$entries && !$catalog) || $issues) throw new InvalidArgumentException('No se puede cerrar el periodo.');
                 $state['snapshot'] = $entries;
+                $state['required'] = $required;
+                $state['catalog'] = $catalog;
+                $state['paid'] = $paid;
+                $state['notes'] = $notes;
                 break;
             case 'open':
                 if (!$authorize || !$closed) throw new InvalidArgumentException('Reapertura no permitida.');
-                unset($state['snapshot']);
+                unset($state['snapshot'],$state['catalog'],$state['paid'],$state['notes']);
                 break;
             default: throw new InvalidArgumentException('Acción inválida.');
         }
@@ -126,11 +166,13 @@ try {
         header("Location: prenomina.php?desde=$from",true,303);
         exit;
     }
-    $tables = payroll_tables($entries);
+    $tables = payroll_tables($entries,$catalog);
+    if ($paid) $tables['Vacaciones ya pagadas'] = [['Fecha','ID ADMP','Empleado','Departamento','Ya pagado MXN'],...$paid];
+    if ($notes) $tables['Observaciones'] = [['Registros fuera de los totales'],...array_map(static fn($n)=>[$n],$notes)];
     $status = $closed ? 'Cerrado' : 'Borrador';
     if (isset($_GET['excel'])) {
-        if (!$entries || $issues) throw new InvalidArgumentException('Reporte vacío o con extras por corregir.');
-        download_staff_xlsx("Nominas_{$from}_{$to}_{$status}.xlsx",$tables,false,"$status · $from al $to · Solo movimientos RH (MXN)");
+        if ((!$entries && !$catalog) || $issues) throw new InvalidArgumentException('Reporte vacío o con incidencias por corregir.');
+        download_staff_xlsx("Nominas_{$from}_{$to}_{$status}.xlsx",$tables,false,"$status · $from al $to · Reporte semanal (MXN)");
     }
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) $pdo->rollBack();
@@ -193,21 +235,27 @@ $total = end($tables['Resumen']);
 <?php if ($closed): ?><p>Autorizado por cuenta #<?=h($record['closed_by'])?> · <?=h(format_utc_local($record['closed_at']))?></p><?php endif ?>
 <section class="card stats">
 <div><b><?=count($tables['Resumen'])-2?></b><br>Personas</div>
+<div><b><?=$total[6]?></b><br>Retardos</div>
+<div><b><?=$total[8]?></b><br>Faltas</div>
+<div><b><?=$total[9]+$total[10]?></b><br>Omisiones</div>
 <div><b><?=payroll_money($total[3])?></b><br>Pagos</div>
 <div><b><?=payroll_money($total[4])?></b><br>Descuentos</div>
 <div><b><?=payroll_money($total[5])?></b><br>Diferencia MXN</div>
 </section>
-<p>Incluye movimientos de RH y horas extras aprobadas. La diferencia excluye sueldo e impuestos.</p>
+<p>Personal activo de ADMP24 · Extras aprobadas, movimientos de RH y descuentos por retardo. Faltas y omisiones quedan sin importe. Las vacaciones ya pagadas se muestran aparte.</p>
+<?php if ($notes): ?><p role="alert"><?=count($notes)?> observaciones fuera de los totales. <a href="#notas">Revisar</a></p><?php endif ?>
+<label>Buscar en el corte <input type="search" id="buscar" placeholder="Nómina, nombre, concepto o departamento"></label>
+<p>Los totales y el Excel incluyen todo el corte.</p>
 <?php foreach ($issues as $issue): ?><p role="alert"><?=h($issue)?></p><?php endforeach ?>
 <form class="cut" method="post" action="?desde=<?=h($from)?>">
-<?php payroll_fields($version); if ($entries && !$issues): ?>
+<?php payroll_fields($version); if (($entries || $catalog) && !$issues): ?>
 <a href="?desde=<?=h($from)?>&amp;excel=1">Descargar Excel · <?=h($status)?></a>
 <?php if ($authorize): ?>
-<button name="action" value="<?=$closed?'open':'close'?>" onclick="return confirm('<?=$closed?'¿Reabrir y actualizar las extras desde el origen?':'¿Autorizar estos importes y bloquear el corte?'?>')"><?=$closed?'Reabrir corte':'Autorizar y cerrar'?></button>
+<button name="action" value="<?=$closed?'open':'close'?>" onclick="return confirm('<?=$closed?'¿Reabrir y actualizar todos los movimientos desde el origen?':'¿Autorizar estos importes y bloquear el corte?'?>')"><?=$closed?'Reabrir corte':'Autorizar y cerrar'?></button>
 <?php endif; endif ?>
 </form>
 <?php if (!$closed): ?>
-<section class="card" id="captura"><h2>Registrar movimiento</h2>
+<details class="card" id="captura"><summary>Agregar un movimiento extraordinario</summary>
 <form class="cut" method="post" action="?desde=<?=h($from)?>">
 <?php payroll_fields($version); ?>
 <label style="flex:3;min-width:230px">Empleado ADMP<select name="employee" required><option value="">Seleccionar empleado</option>
@@ -219,24 +267,18 @@ $total = end($tables['Resumen']);
 <label>Concepto<input name="concept" required maxlength="80" list="concepts"></label>
 <datalist id="concepts"><?php foreach (['Bono','Comisión','Reembolso','Falta','Retardo','Préstamo','Permiso sin goce'] as $c): ?><option value="<?=$c?>"><?php endforeach ?></datalist>
 <label style="flex:2">Motivo o referencia<input name="reason" required maxlength="255"></label>
-<button name="action" value="add">Agregar</button></form></section>
-<?php if ($attendance): ?>
-<details class="card"><summary>Revisar incidencias del checador (<?=count($attendance)?>)</summary>
-<p>Solo referencia. Verifica vacaciones, permisos y movimientos previos antes de registrar un descuento. El PIN del checador puede diferir del ID ADMP.</p>
-<div class="sheet"><table><thead><tr><?php foreach (['Fecha','PIN','Empleado','Departamento','Incidencia','Minutos','Sugerido MXN'] as $label): ?><th><?=$label?></th><?php endforeach ?></tr></thead><tbody>
-<?php foreach ($attendance as $row): ?><tr><?php foreach ($row as $cell): ?><td><?=h($cell)?></td><?php endforeach ?></tr><?php endforeach ?>
-</tbody></table></div></details>
-<?php endif; endif ?>
+<button name="action" value="add">Agregar</button></form></details>
+<?php endif ?>
 <?php foreach ($tables as $title=>$rows):
 $detail = $title==='Movimientos';
 $keys = array_keys($entries);
 $headers = array_shift($rows); ?>
-<section class="card"><h2><?=h($title)?></h2>
+<section class="card" <?=$title==='Observaciones'?'id="notas"':''?>><h2><?=h($title)?></h2>
 <div class="sheet"><table><thead><tr>
 <?php foreach ($headers as $label): ?><th><?=h($label)?></th><?php endforeach ?>
 <?php if ($detail && !$closed): ?><th>Acción</th><?php endif ?>
 </tr></thead><tbody>
-<?php foreach ($rows as $index=>$row): ?><tr>
+<?php foreach ($rows as $index=>$row): ?><tr <?=($detail || $index<count($rows)-1 || $title!=='Resumen')?'data-search="'.h(implode(' ', $row)).'"':''?>>
 <?php foreach ($row as $col=>$cell):
 $money = str_ends_with($headers[$col],'MXN'); ?>
 <td class="<?=$money?'money':''?>"><?=h($money?payroll_money($cell):$cell)?></td>
@@ -246,10 +288,22 @@ $money = str_ends_with($headers[$col],'MXN'); ?>
 <form method="post" action="?desde=<?=h($from)?>" onsubmit="return confirm('¿Quitar este movimiento?')">
 <?php payroll_fields($version); ?><input type="hidden" name="key" value="<?=h($keys[$index])?>">
 <button name="action" value="remove">Quitar</button></form>
-<?php else: ?>Horas extras<?php endif ?></td><?php endif ?>
+<?php elseif (str_starts_with((string)$keys[$index],'clock|')): ?>
+<form method="post" action="?desde=<?=h($from)?>">
+<?php payroll_fields($version); ?><input type="hidden" name="key" value="<?=h($keys[$index])?>">
+<?php if ($row[9]==='Justificado'): ?><button name="action" value="restore">Restablecer</button>
+<?php else: ?><input required name="reason" placeholder="Motivo" maxlength="200" aria-label="Motivo de justificación"><button name="action" value="excuse">Justificar</button>
+<?php endif ?></form>
+<?php else: ?>Automático<?php endif ?></td><?php endif ?>
 </tr><?php endforeach ?>
 </tbody></table></div>
-<?php if (!$entries): ?><p>Sin movimientos en este corte.</p><?php endif ?>
+<?php if ($detail && !$entries): ?><p>Sin movimientos en este corte.</p><?php endif ?>
 </section>
 <?php endforeach; endif ?>
+<script>
+document.getElementById('buscar')?.addEventListener('input',function(){
+    const term=this.value.toLocaleLowerCase().trim();
+    document.querySelectorAll('[data-search]').forEach(row=>row.hidden=!row.dataset.search.toLocaleLowerCase().includes(term));
+});
+</script>
 </main></body></html>

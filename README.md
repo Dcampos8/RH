@@ -45,9 +45,11 @@ Ejecuta `sql/portal_improvements.sql` después de las migraciones de Horas extra
 
 En instalaciones existentes con Horas extras ejecuta `sql/prenomina.sql` en CHECADOR. Asigna los permisos de Reporte para Nóminas desde Configuración. El segundo permiso requiere el de captura y permite cambiar el día inicial para todo RH, cerrar y reabrir cortes. Las instalaciones nuevas con Horas extras ya incluyen el script.
 
-Elige cualquier fecha de la semana. El corte inicial abarca viernes a jueves. Si cambia el inicio, se conservan los periodos guardados y la semana de transición puede ser más corta. Los borradores actualizan las extras aprobadas de H_EXTRAS por ID de ADMP24. Corrige extras sin identificador o monto antes de exportar. Con permiso de consulta del checador se muestran incidencias de referencia. Verifica las justificaciones antes de registrar descuentos manuales.
+Elige cualquier fecha de la semana. El corte inicial abarca viernes a jueves. Si cambia el inicio, se conservan los periodos guardados y la semana de transición puede ser más corta. Para las fuentes instaladas asigna consulta del checador y de vacaciones. Revisa las observaciones de vínculos faltantes y corrige extras sin identificador o monto antes de exportar.
 
-El cierre congela los movimientos y la reapertura vuelve a consultar las extras. Descarga el Excel cerrado para entregar a Nóminas. La diferencia en MXN solo suma pagos adicionales y resta descuentos. No incluye sueldo ni impuestos.
+El resumen incluye al personal activo de ADMP24, incluso sin movimientos. Se vincula el PIN activo único del checador con el ID de ADMP24. Los retardos usan el importe del checador. Justificar una incidencia la conserva en el detalle y la excluye de los totales. Un descuento manual de concepto Retardo sustituye al automático del mismo día. Las faltas y omisiones no generan importes automáticos. Los días de vacaciones son fechas de calendario dentro del periodo autorizado. Los pagos vacacionales registrados se informan aparte para evitar duplicarlos.
+
+El cierre congela los movimientos y la reapertura vuelve a consultar las fuentes y el personal activo. Descarga el Excel cerrado para entregar a Nóminas. La diferencia en MXN solo suma pagos adicionales y resta descuentos. No incluye sueldo ni impuestos.
 
 ## Horas extras
 

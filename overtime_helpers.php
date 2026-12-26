@@ -75,7 +75,8 @@ function overtime_report_employee_ids(PDO $catalog, array $rows): array
     $stmt = $catalog->query("SELECT $id AS employee_id, $name AS employee_name,
         e.id_departamento, d.departamento
         FROM dbo.cat_empleados e
-        LEFT JOIN dbo.cat_departamentos d ON d.id_departamento = e.id_departamento");
+        LEFT JOIN dbo.cat_departamentos d ON d.id_departamento = e.id_departamento
+        WHERE e.estatus = 'A'");
     $names = $byDepartment = [];
     while ($employee = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $name = $normalize((string)$employee['employee_name']);
