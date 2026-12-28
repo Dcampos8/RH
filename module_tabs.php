@@ -56,7 +56,7 @@ function render_module_tabs(string $activeModule): void
 
 function portal_icon(string $name): string
 {
-    if ($name === 'payroll') $name = 'overtime';
+    if (in_array($name, ['payroll','contpaqi'],true)) $name = 'overtime';
     $paths = [
         'access' => '<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>',
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',
@@ -92,6 +92,7 @@ function render_settings_tabs(string $activeTab): void
     if (is_admin_user()) {
         $tabs['permisos'] = 'Permisos';
         $tabs['tablas'] = 'Tablas';
+        $tabs['contpaqi'] = 'CONTPAQi Nóminas';
     }
     ?>
     <nav class="module-tabs" aria-label="Secciones de configuración">
