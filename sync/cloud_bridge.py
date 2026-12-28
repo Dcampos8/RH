@@ -1,0 +1,126 @@
+"""Puente saliente HTTPS. Reutiliza el entorno y la conexión del sincronizador F19."""
+import json
+import os
+import re
+import sys
+import urllib.request
+from datetime import datetime
+from urllib.parse import urlsplit
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def post(action, **data):
+    url = os.environ['RH_CLOUD_URL']
+    secret = os.environ['RH_CLOUD_SECRET']
+    if urlsplit(url).scheme != 'https' or len(secret) < 32:
+        raise ValueError('Revisa URL HTTPS y secreto')
+    request = urllib.request.Request(url, json.dumps(dict(action=action, **data)).encode(),
+        {'Content-Type': 'application/json', 'X-RH-Key': secret})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+        result = json.loads(response.read())
+    if result.get('ok') is not True:
+        raise RuntimeError('Respuesta de puente inválida')
+    return result
+
+
+def records(cursor, sql):
+    cursor.execute(sql)
+    names = [d[0] for d in cursor.description]
+    return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def catalog(cursor):
+    sites = records(cursor, """SELECT id,nombre,lat,lon,radio,gps,qr,tablet,
+        CONVERT(varchar(40),pair_until,126) AS revision,
+        CASE WHEN pair_until>SYSUTCDATETIME() THEN pairing END AS pairing,
+        CONVERT(varchar(19),pair_until,120) AS pair_until FROM dbo.rh_site ORDER BY id""")
+    accounts = records(cursor, """SELECT m.emp,m.site,m.clave,e.emp_pin AS pin,e.emp_firstname
+        FROM dbo.rh_mobile m JOIN dbo.hr_employee e ON e.id=m.emp
+        WHERE e.emp_active=1 ORDER BY m.emp""")
+    return {'sites': sites, 'accounts': accounts}
+
+
+def store(cursor, row, allocate_id):
+    uid = row['uuid']
+    if not re.fullmatch('[a-f0-9]{32}', uid):
+        raise ValueError('Identificador inválido')
+    cursor.execute('SELECT punch FROM dbo.rh_cloud_receipt WITH (UPDLOCK,HOLDLOCK) WHERE uuid=?', uid)
+    if cursor.fetchone():
+        return
+    if row['modo'] not in ('gps','tablet','qr') or row['movimiento'] not in range(4):
+        raise ValueError('Movimiento inválido')
+    cursor.execute('SELECT id FROM dbo.hr_employee WHERE id=? AND emp_pin=?',row['emp'],row['pin'])
+    if not cursor.fetchone():
+        raise ValueError('Empleado desconocido')
+    stamp = datetime.strptime(row['punch_time'], '%Y-%m-%d %H:%M:%S')
+    identity, next_id = allocate_id(cursor, 'dbo.att_punches')
+    columns = ['emp_id','punch_time','punch_type','workstate']
+    params = [row['emp'],stamp,str(row['movimiento']),'0']
+    if not identity:
+        columns.insert(0,'id')
+        params.insert(0,next_id)
+    cursor.execute(f"INSERT dbo.att_punches ({','.join(columns)}) OUTPUT inserted.id VALUES ({','.join('?' for _ in params)})",params)
+    punch = cursor.fetchone()[0]
+    cursor.execute('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto) VALUES(?,?,?,?,?,?,?)',
+        punch,row['site'],row['modo'],row['movimiento'],row['lat'],row['lon'],row['foto'])
+    cursor.execute('INSERT dbo.rh_cloud_receipt(uuid,punch) VALUES(?,?)',uid,punch)
+
+
+def sync(conn, allocate_id, request=post):
+    cursor = conn.cursor()
+    cursor.execute("""SET NOCOUNT ON; SET XACT_ABORT ON;
+        DECLARE @rc int;
+        EXEC @rc=sys.sp_getapplock @Resource='RHCloud', @LockMode='Exclusive',
+             @LockOwner='Session', @LockTimeout=0;
+        SELECT @rc""")
+    if cursor.fetchone()[0] < 0:
+        return 0
+    try:
+        data = catalog(cursor)
+        conn.commit()
+        request('catalog',data=data)
+        failed = set()
+        total = 0
+        for _ in range(20):
+            batch = request('pull')
+            pending = batch['pending']
+            accepted = []
+            for row in batch['rows']:
+                try:
+                    store(cursor,row,allocate_id)
+                    conn.commit()
+                except Exception as exc:
+                    conn.rollback()
+                    failed.add(row['uuid'])
+                    print('Pendiente',row['uuid'],type(exc).__name__,file=sys.stderr)
+                    continue
+                accepted.append(row['uuid'])
+            if accepted:
+                pending = request('ack',ids=accepted)['pending']
+                total += len(accepted)
+            if pending <= len(failed) or not batch['rows']:
+                break
+        cursor.execute("""MERGE dbo.rh_cloud_status AS s USING (SELECT 1 AS id) x ON s.id=x.id
+            WHEN MATCHED THEN UPDATE SET checked_at=SYSUTCDATETIME(),pending=?,rejected=?
+            WHEN NOT MATCHED THEN INSERT(id,checked_at,pending,rejected) VALUES(1,SYSUTCDATETIME(),?,?);""",
+            pending,len(failed),pending,len(failed))
+        conn.commit()
+        print('Confirmadas:',total,'Pendientes:',pending,'Errores:',len(failed))
+        return 1 if failed else 0
+    finally:
+        conn.rollback()
+        cursor.execute("EXEC sys.sp_releaseapplock @Resource='RHCloud', @LockOwner='Session'")
+        conn.commit()
+
+
+if __name__ == '__main__':
+    from sync_device import sql_connection, allocate_id
+    connection = sql_connection()
+    try:
+        sys.exit(sync(connection,allocate_id))
+    finally:
+        connection.close()

@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__.'/auth.php';
+if (!defined('RH_CLOUD')) require_once __DIR__.'/auth.php';
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 if (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') {
@@ -43,3 +43,25 @@ function mvAction() {
     return $_POST['action']??'';
 }
 const MOVES=[0=>'Entrada',2=>'Salida a comer',3=>'Regreso de comida',1=>'Salida'];
+
+function mvCookie($name,$value,$expires=0) {
+    setcookie($name,$value,['expires'=>$expires,'secure'=>true,'httponly'=>true,'samesite'=>'Strict','path'=>rtrim(dirname($_SERVER['SCRIPT_NAME']),'/').'/']);
+}
+function mvEvidence($site,$mode) {
+    if ($mode==='tablet') return [null,null,null];
+    if ($mode==='qr') {
+        $slot=intdiv(time(),30);
+        mvCheck($site['station'] && (hash_equals(mvQr($site['station'],$slot),$_POST['qr']??'') ||
+            hash_equals(mvQr($site['station'],$slot-1),$_POST['qr']??'')),'QR vencido o de otra sucursal.');
+        return [null,null,null];
+    }
+    $lat=mvNumber('lat',90);
+    $lon=mvNumber('lon',180);
+    $accuracy=mvNumber('accuracy',$site['radio']);
+    $a=sin(deg2rad($lat-$site['lat'])/2)**2 + cos(deg2rad($lat))*cos(deg2rad($site['lat']))*sin(deg2rad($lon-$site['lon'])/2)**2;
+    mvCheck($accuracy>0 && 12742000*asin(sqrt(min(1,$a)))<=$site['radio'],'Fuera del radio de la sucursal.');
+    $photo=$_POST['foto']??'';
+    mvCheck(strlen($photo)<500000 && ($bytes=base64_decode($photo,true)) && ($info=@getimagesizefromstring($bytes))
+        && $info[2]===IMAGETYPE_JPEG && max($info[0],$info[1])<=800 && min($info[0],$info[1])>=120,'Selfie inválida.');
+    return [$lat,$lon,$photo];
+}

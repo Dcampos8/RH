@@ -1,4 +1,6 @@
 /config.php
+/rh-cloud.php
+/sync/cloud.local.json
 /.venv/
 /sync/.venv/
 /sync/.task-credential.xml

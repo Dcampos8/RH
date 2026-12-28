@@ -37,6 +37,9 @@ try {
         header('Location: movil_admin.php',true,303); exit;
     }
     $sites=mvQuery('SELECT * FROM dbo.rh_site ORDER BY nombre')->fetchAll(PDO::FETCH_ASSOC);
+    if (mvQuery("SELECT OBJECT_ID('dbo.rh_cloud_status')")->fetchColumn()) {
+        $bridge=mvQuery('SELECT *,DATEDIFF(minute,checked_at,SYSUTCDATETIME()) AS age FROM dbo.rh_cloud_status WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+    }
     $recent=mvQuery('SELECT TOP 30 r.*,s.nombre,e.emp_pin,p.punch_time FROM dbo.rh_evidence r JOIN dbo.att_punches p ON p.id=r.punch JOIN dbo.hr_employee e ON e.id=p.emp_id JOIN dbo.rh_site s ON s.id=r.site ORDER BY p.punch_time DESC')->fetchAll(PDO::FETCH_ASSOC);
 } catch(Throwable $e) {
     $error=$e instanceof DomainException?$e->getMessage():'No se pudo completar la operación. Verifica sql/movil.sql y nombres de sucursal únicos.';
@@ -44,6 +47,9 @@ try {
 mvHeader('Checador móvil');
 ?><a href="inicio.php">← Inicio</a> · <a href="movil.php">App</a> · <a href="movil.php?station=1">Estación</a>
 <p role="status"><?=mvHtml($error??$_SESSION['mvNotice']??'')?></p>
+<?php if (!empty($bridge)): ?>
+<p>Puente de internet · Última consulta hace <?=(int)$bridge['age']?> min · Pendientes <?=(int)$bridge['pending']?> · Con error en la última consulta <?=(int)$bridge['rejected']?></p>
+<?php endif ?>
 <?php unset($_SESSION['mvNotice']);
 foreach ([...($sites??[]),['id'=>0,'nombre'=>'','radio'=>100]] as $s): ?>
 <details><summary><?=mvHtml($s['nombre']?:'+ Nueva sucursal')?></summary>

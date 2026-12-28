@@ -4,6 +4,8 @@ La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincroniz
 
 ## Checador móvil
 
+Para conectar una APK por internet y mantener el portal local y el F19 funcionando, consulta [la guía del puente independiente](hosting/INSTRUCCIONES.md). La entrada permanece abierta sin límite por turno. RH conserva los horarios para sus reportes.
+
 1. En una instalación existente ejecuta `sql/movil.sql` en SQL Server sobre CHECADOR. En instalaciones nuevas selecciona Checador. Publica el portal con HTTPS, PHP con PDO_SQLSRV y reloj del servidor sincronizado con la hora de Ciudad de México. La aplicación requiere conexión.
 2. Como superadministrador abre **Checador móvil**. Crea la sucursal con coordenadas decimales, radio en metros y modalidades permitidas. Asigna cada PIN activo a una sucursal con una contraseña propia. Para restablecer la contraseña vuelve a guardar el acceso. Al revocar o cambiar el acceso se invalida la sesión móvil.
 3. En el teléfono abre `movil.php` y elige Agregar a pantalla de inicio en el navegador. El gestor de contraseñas puede guardar las credenciales. Recordarme conserva un token durante 30 días. Sin marcarlo, la sesión dura hasta 12 horas o hasta que se elimine la cookie de sesión. Un nuevo inicio de sesión personal sustituye al anterior.
