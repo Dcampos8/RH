@@ -145,6 +145,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? '');
         try {
+            if ($action === 'delete_employee') {
+                require_admin();
+                $id = filter_var($_POST['employee_id'] ?? null, FILTER_VALIDATE_INT);
+                $pin = trim((string)($_POST['confirm_pin'] ?? ''));
+                if (!$id || $id < 1 || $pin === '') throw new InvalidArgumentException('Confirma el número de empleado.');
+                if (!$pdo->query("SELECT OBJECT_ID('dbo.rh_deleted_pin','U')")->fetchColumn()) {
+                    throw new InvalidArgumentException('Antes de eliminar, aplica sql/employee_delete.sql en CHECADOR.');
+                }
+                $pdo->beginTransaction();
+                $lookup = $pdo->prepare('SELECT emp_pin FROM dbo.hr_employee WITH (UPDLOCK,HOLDLOCK) WHERE id=?');
+                $lookup->execute([$id]);
+                if (trim((string)$lookup->fetchColumn()) !== $pin) {
+                    throw new InvalidArgumentException('El número no coincide o el registro ya no existe.');
+                }
+                foreach (['att_punches'=>'emp_id','att_day_details'=>'employee_id','rh_employee_schedule'=>'employee_id'] as $table=>$column) {
+                    if ($table==='rh_employee_schedule' && !$pdo->query("SELECT OBJECT_ID('dbo.rh_employee_schedule','U')")->fetchColumn()) continue;
+                    $check=$pdo->prepare("SELECT TOP 1 1 FROM dbo.$table WITH (UPDLOCK,HOLDLOCK) WHERE $column=?");
+                    $check->execute([$id]);
+                    if ($check->fetchColumn()) {
+                        throw new InvalidArgumentException('Este empleado tiene checadas u horarios vinculados. Puedes marcarlo como inactivo para conservar el historial.');
+                    }
+                }
+                if ($pdo->query("SELECT OBJECT_ID('dbo.rh_mobile','U')")->fetchColumn()) {
+                    $pdo->prepare('DELETE FROM dbo.rh_mobile WHERE emp=?')->execute([$id]);
+                }
+                $reserved=ctype_digit($pin) ? (ltrim($pin,'0') ?: '0') : $pin;
+                $pdo->prepare('INSERT dbo.rh_deleted_pin(pin) VALUES(?)')->execute([$reserved]);
+                $pdo->prepare('DELETE FROM dbo.hr_employee WHERE id=? AND emp_pin=?')->execute([$id,$pin]);
+                $lookup->execute([$id]);
+                if ($lookup->fetchColumn()!==false) throw new InvalidArgumentException('El registro sigue vinculado. Se canceló la eliminación.');
+                audit_event('EMPLOYEE_DELETED', "Eliminado del checador ID $id, nómina $pin. Reimportación bloqueada.", (int)$_SESSION['app_user_id']);
+                $pdo->commit();
+                $_SESSION['deleted_employee_pin']=$pin;
+                header('Location: empleados.php',true,303);
+                exit;
+            }
             if ($action === 'save_whatsapp_template') {
                 require_admin();
                 $template = $whatsappDraft = trim(str_replace(["\r\n", "\r"], "\n", (string)($_POST['message_template'] ?? '')));
@@ -270,6 +306,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $exists = $pdo->prepare('SELECT COUNT(*) FROM dbo.hr_employee WITH (UPDLOCK, HOLDLOCK) WHERE emp_pin = ?');
                 $exists->execute([(int)$pinText]);
                 if ((int)$exists->fetchColumn() > 0) throw new InvalidArgumentException('Ese número de nómina ya está registrado en CHECADOR.');
+                if ($pdo->query("SELECT OBJECT_ID('dbo.rh_deleted_pin','U')")->fetchColumn()) {
+                    $blocked=$pdo->prepare('SELECT 1 FROM dbo.rh_deleted_pin WHERE pin=?');
+                    $blocked->execute([(string)(int)$pinText]);
+                    if ($blocked->fetchColumn()) throw new InvalidArgumentException('Número eliminado y reservado para evitar asociar checadas antiguas del reloj. Usa otro número.');
+                }
                 $identity = (int)$pdo->query("SELECT COLUMNPROPERTY(OBJECT_ID('dbo.hr_employee'), 'id', 'IsIdentity')")->fetchColumn() === 1;
                 $employeeCode = (string)random_int(1000, 9999);
                 $fields = ['emp_pin', 'emp_code', 'emp_firstname', 'emp_lastname', 'emp_active'];
@@ -297,6 +338,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new InvalidArgumentException('Acción no válida.');
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();
+            if ($action==='delete_employee' && !($exception instanceof InvalidArgumentException)) {
+                error_log('[Eliminar empleado] SQLSTATE '.$exception->getCode());
+                $exception=new InvalidArgumentException('No se pudo eliminar el empleado. Revisa las dependencias y permisos de CHECADOR.');
+            }
             $error = $exception instanceof InvalidArgumentException
                 ? $exception->getMessage()
                 : 'No se pudo guardar el cambio. Detalle SQL: ' . $exception->getMessage();
@@ -305,6 +350,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if (isset($_GET['estado'])) $notice = 'Estatus del empleado actualizado.';
+if (isset($_SESSION['deleted_employee_pin'])) {
+    $notice='Empleado '.$_SESSION['deleted_employee_pin'].' eliminado del checador. Su número quedó excluido de la importación del F19.';
+    unset($_SESSION['deleted_employee_pin']);
+}
 if (isset($_GET['departamento'])) $notice = 'Departamento asignado.';
 if ($canManageEmployees && isset($_GET['empleado_editado'])) $notice = 'Empleado actualizado en el portal.';
 if (isset($_GET['actualizados'])) $notice = (int)$_GET['actualizados'] . ' empleados actualizados.';
@@ -445,6 +494,9 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
         data-id="<?=h($employee['id'])?>" data-pin="<?=h($employee['emp_pin'])?>" data-code="<?=h($employee['emp_code'] ?? '')?>"
         data-first="<?=h($employee['emp_firstname'])?>" data-last="<?=h($employee['emp_lastname'] ?? '')?>"
         data-department="<?=h($employee['department_id'] ?? '')?>" data-status="<?=$active ? '1' : '0'?>">Editar</button>
+<?php if (is_admin_user()): ?>
+<button type="button" class="employee-delete" style="background:#a32323" data-id="<?=h($employee['id'])?>" data-pin="<?=h($employee['emp_pin'])?>" data-name="<?=h($employeeName)?>">Eliminar</button>
+<?php endif ?>
 <?php if ($canShareEmployeeCodes): ?>
 <button type="button" class="employee-whatsapp" aria-label="Compartir por WhatsApp con <?=h($employeeName)?>" data-employee-name="<?=h($employeeName)?>" data-pin="<?=h($employee['emp_pin'])?>" data-code="<?=h($employee['emp_code'])?>">WhatsApp</button>
 <?php endif; ?>
@@ -492,7 +544,34 @@ $inactiveEmployees = $totalEmployees - $activeEmployees;
     <p id="employee-whatsapp-hint" class="hint">Para México, captura 10 dígitos. Para otros países, incluye el signo + y el código de país.</p>
 </dialog>
 <?php endif; ?>
+<?php if (is_admin_user()): ?>
+<dialog class="card edit-dialog" id="delete-employee" aria-labelledby="delete-title">
+    <h2 id="delete-title">Eliminar del checador</h2>
+    <strong id="delete-employee-name"></strong>
+    <p>Esta acción es permanente. Se revocará el acceso móvil y el número quedará reservado. No se borrará el usuario del reloj físico, ADMP24 ni Nóminas.</p>
+    <p>Sincroniza las checadas pendientes antes de eliminar. Si hay checadas u horarios vinculados, se cancelará la eliminación.</p>
+    <form method="post" id="delete-employee-form">
+        <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
+        <input type="hidden" name="action" value="delete_employee">
+        <input type="hidden" name="employee_id">
+        <label>Escribe el número de empleado para confirmar<input name="confirm_pin" required autocomplete="off" inputmode="numeric"></label>
+        <button type="button" id="cancel-delete" autofocus>Cancelar</button>
+        <button type="submit" style="background:#a32323">Eliminar definitivamente</button>
+    </form>
+</dialog>
+<?php endif ?>
 </main><script>
+const deleteDialog=document.getElementById('delete-employee');
+if (deleteDialog) {
+    const deletion=document.getElementById('delete-employee-form');
+    document.getElementById('cancel-delete').onclick=()=>deleteDialog.close();
+    document.querySelectorAll('.employee-delete').forEach(button=>button.onclick=()=>{
+        deletion.reset();
+        deletion.elements.employee_id.value=button.dataset.id;
+        document.getElementById('delete-employee-name').textContent=button.dataset.pin+' · '+button.dataset.name;
+        deleteDialog.showModal();
+    });
+}
 const employeeEditDialog = document.getElementById('employee-edit-dialog');
 if (employeeEditDialog) {
     const fields = document.getElementById('employee-edit-form').elements;

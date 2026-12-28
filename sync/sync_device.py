@@ -103,8 +103,15 @@ def main(actor_id: int | None, scheduled: bool, repair_pin: str | None = None) -
             is_identity, next_emp_id = allocate_id(cursor, "dbo.hr_employee")
 
             imported_users = 0
+            excluded = set()
+            cursor.execute("SELECT OBJECT_ID('dbo.rh_deleted_pin','U')")
+            if cursor.fetchone()[0] is not None:
+                cursor.execute("SELECT pin FROM dbo.rh_deleted_pin")
+                excluded = {str(row[0]).strip().lstrip('0') or '0' for row in cursor.fetchall()}
             for user in terminal_users:
                 pin = str(getattr(user, "user_id", "")).strip()
+                if (pin.lstrip('0') or '0') in excluded:
+                    continue
                 if not pin.isdigit() or int(pin) > 2147483647 or pin in by_db_pin:
                     continue
                 # hr_employee.emp_pin es INT; registros sin PIN numérico no se
