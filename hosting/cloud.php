@@ -10,7 +10,9 @@ function csrf_token(){
 function cloudConfig(){
     static $config;
     if (!$config) {
-        $config=require dirname(__DIR__).'/rh-cloud.php';
+        $parent=dirname(__DIR__);
+        $private=basename($parent)==='public_html' ? dirname($parent) : $parent;
+        $config=require $private.'/rh-cloud.php';
         if (strlen($config['secret']??'')<32) throw new RuntimeException('Configuración incompleta');
     }
     return $config;
