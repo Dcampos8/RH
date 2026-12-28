@@ -38,8 +38,17 @@ try {
     $graceMinutes = $report['grace_minutes'];
     $departments = $report['departments'];
 } catch (Throwable $exception) {
-    $error = $exception instanceof InvalidArgumentException || $exception instanceof RuntimeException
-        ? $exception->getMessage() : 'No se pudo consultar CHECADOR. Revisa la conexión y los permisos de SQL.';
+    error_log(sprintf('[Reporte CHECADOR] %s (%s) %s:%d',get_class($exception),
+        $exception->getCode(),basename($exception->getFile()),$exception->getLine()));
+    if ($exception instanceof PDOException) {
+        $error = 'No se pudo consultar CHECADOR. Código SQL: '.$exception->getCode();
+    } elseif ($exception instanceof InvalidArgumentException || $exception instanceof RuntimeException) {
+        $error = $exception->getMessage();
+    } else {
+        $error = 'No se pudo generar el reporte de checador.';
+        if (is_admin_user()) $error .= sprintf(' %s en %s, línea %d.',get_class($exception),
+            basename($exception->getFile()),$exception->getLine());
+    }
 }
 
 $syncMessage = null;

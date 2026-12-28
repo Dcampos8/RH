@@ -11,7 +11,7 @@ function Invoke-BuildTool($exe) {
 }
 $work=Join-Path $env:TEMP ("rh-build-"+[guid]::NewGuid())
 New-Item -ItemType Directory "$work/res/drawable-nodpi","$work/classes" | Out-Null
-Copy-Item "$PSScriptRoot/../assets/movil512.png" "$work/res/drawable-nodpi/reloj.png"
+Copy-Item "$PSScriptRoot/valadez.png" "$work/res/drawable-nodpi/reloj.png"
 $env:JAVA_HOME=$Java
 Invoke-BuildTool "$Tools/aapt2.exe" compile --dir "$work/res" -o "$work/res.zip"
 Invoke-BuildTool "$Tools/aapt2.exe" link -I $Platform --manifest "$PSScriptRoot/AndroidManifest.xml" -o "$work/app.apk" "$work/res.zip"
@@ -41,5 +41,3 @@ try {
     Invoke-BuildTool "$Java/bin/java.exe" -jar "$Tools/lib/apksigner.jar" verify --verbose $apk
     Invoke-BuildTool "$Tools/zipalign.exe" -c 4 $apk
 } finally { Remove-Item Env:RH_APK_PASS }
-
-

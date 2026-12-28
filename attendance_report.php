@@ -5,20 +5,24 @@ require_once __DIR__ . '/attendance_helpers.php';
 function attendance_location(array $p): array
 {
     $saved = isset($p['distance_m'], $p['radius_m']);
-    $radius = $p['radius_m'] ?? $p['site_radius'];
+    $radius = (int)($saved ? $p['radius_m'] : $p['site_radius']);
+    $lat = (float)$p['lat'];
+    $lon = (float)$p['lon'];
     if ($saved) {
         $distance = (float)$p['distance_m'];
     } else {
-        $a = sin(deg2rad($p['lat']-$p['site_lat'])/2)**2
-            + cos(deg2rad($p['lat']))*cos(deg2rad($p['site_lat']))*sin(deg2rad($p['lon']-$p['site_lon'])/2)**2;
+        $siteLat = (float)$p['site_lat'];
+        $siteLon = (float)$p['site_lon'];
+        $a = sin(deg2rad($lat-$siteLat)/2)**2
+            + cos(deg2rad($lat))*cos(deg2rad($siteLat))*sin(deg2rad($lon-$siteLon)/2)**2;
         $distance = 12742000*asin(sqrt(max(0,min(1,$a))));
     }
     return [
         'hora'=>substr((string)$p['punch_time'],0,19),
-        'coordenadas'=>sprintf('%.6F, %.6F',(float)$p['lat'],(float)$p['lon']),
+        'coordenadas'=>sprintf('%.6F, %.6F',$lat,$lon),
         'sucursal'=>$p['site_name'], 'modo'=>strtoupper($p['modo']),
         'fuera'=>$distance > $radius, 'distancia'=>round($distance,1), 'radio'=>$radius,
-        'precision'=>isset($p['accuracy_m']) ? round($p['accuracy_m'],1) : null,
+        'precision'=>isset($p['accuracy_m']) ? round((float)$p['accuracy_m'],1) : null,
         'historico'=>$saved,
     ];
 }

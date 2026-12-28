@@ -9,11 +9,10 @@ import android.os.Bundle;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
-import java.net.URI;
 
 public class MainActivity extends Activity {
     private WebView web;
-    private String url;
+    private static final String url = "https://checador.transportesvaladez.com/movil.php";
     private PermissionRequest camera;
     private GeolocationPermissions.Callback location;
     private String locationOrigin;
@@ -30,39 +29,7 @@ public class MainActivity extends Activity {
             return insets.consumeSystemWindowInsets();
         });
         setContentView(root);
-        url = getPreferences(0).getString("portal","");
-        if (url.isEmpty()) configure();
-        else open();
-    }
-
-    private void configure() {
-        EditText field = new EditText(this);
-        field.setHint("https://servidor/RH/movil.php");
-        field.setText(url);
-        field.setSingleLine();
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Conectar a RH")
-            .setMessage("Usa únicamente la dirección HTTPS de la carpeta del portal o de movil.php que te proporcionó RH.")
-            .setView(field).setPositiveButton("Conectar",null)
-            .setNegativeButton("Cancelar",(d,w) -> { if (web == null) finish(); }).create();
-        dialog.setOnCancelListener(d -> { if (web == null) finish(); });
-        dialog.show();
-        dialog.getButton(-1).setOnClickListener(v -> {
-            try {
-                URI u = new URI(field.getText().toString().trim()).normalize();
-                if (!"https".equals(u.getScheme()) || u.getHost()==null || u.getUserInfo()!=null ||
-                    u.getFragment()!=null || u.getQuery()!=null || u.getPort()>65535 || u.getPort()==0)
-                    throw new IllegalArgumentException();
-                String path = u.getPath();
-                if (path.endsWith(".php") && !path.endsWith("/movil.php")) throw new IllegalArgumentException();
-                String next = u.toASCIIString();
-                if (!path.endsWith("/movil.php")) next += (path.endsWith("/")?"":"/")+"movil.php";
-                getPreferences(0).edit().putString("portal",next).apply();
-                dialog.dismiss();
-                if (web!=null) recreate();
-                else { url=next; open(); }
-            } catch (Exception e) { field.setError("Revisa la dirección HTTPS del checador."); }
-        });
+        open();
     }
 
     private boolean trusted(String origin) {
@@ -79,14 +46,11 @@ public class MainActivity extends Activity {
     }
     private void open() {
         TextView bar = new TextView(this);
-        bar.setText("  "+Uri.parse(url).getAuthority()+"   ▾  ");
+        bar.setText("Checador RH   ·   Volver al inicio");
         bar.setTextColor(Color.WHITE);
         bar.setGravity(Gravity.CENTER);
         bar.setMinHeight((int)(44*getResources().getDisplayMetrics().density));
-        bar.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Checador RH")
-            .setItems(new String[]{"Volver al inicio","Cambiar servidor"},(d,i)-> {
-                if (i==0) web.loadUrl(url); else configure();
-            }).show());
+        bar.setOnClickListener(v -> web.loadUrl(url));
         root.addView(bar);
         web = new WebView(this);
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
@@ -103,7 +67,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e) {
                 if (r.isForMainFrame()) Toast.makeText(MainActivity.this,
-                    "Revisa la conexión y el servidor en la barra superior.",Toast.LENGTH_LONG).show();
+                    "Revisa tu conexión y pulsa Volver al inicio para reintentar.",Toast.LENGTH_LONG).show();
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
@@ -155,3 +119,4 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 }
+
