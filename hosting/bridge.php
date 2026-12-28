@@ -1,11 +1,34 @@
 <?php
 require __DIR__.'/cloud.php';
 header('Content-Type: application/json; charset=UTF-8');
+$stage='configuracion';
+$authorized=false;
+$diagnostic=false;
 try {
     if ($_SERVER['REQUEST_METHOD']!=='POST' || !hash_equals(cloudConfig()['secret'],$_SERVER['HTTP_X_RH_KEY']??'')) {
         http_response_code(403); exit('{}');
     }
+    $authorized=true;
+    $stage='solicitud';
     $payload=json_decode(file_get_contents('php://input'),true,32,JSON_THROW_ON_ERROR);
+    $diagnostic=($payload['action']??'')==='check';
+    $stage='conexion MySQL';
+    db();
+    if ($diagnostic) {
+        foreach ([
+            'bridge_state'=>'id,updated,digest',
+            'sites'=>'id,nombre,lat,lon,radio,gps,qr,tablet,revision,pairing,pair_until,station',
+            'accounts'=>'emp,pin,emp_firstname,site,clave,token,vence,fallos,bloqueo,active',
+            'marks'=>'uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto,received,attempted'
+        ] as $table=>$columns) {
+            $stage=$table;
+            mvQuery("SELECT $columns FROM $table LIMIT 0")->closeCursor();
+        }
+        $stage='bridge_state id=1';
+        mvCheck(mvQuery('SELECT id FROM bridge_state WHERE id=1')->fetchColumn(),'Sin estado');
+        exit('{"ok":true,"etapa":"Conexion y tablas verificadas"}');
+    }
+    $stage='operacion';
     $rows=[];
     switch ($payload['action']??'') {
         case 'catalog': cloudSync($payload['data']); break;
@@ -16,7 +39,8 @@ try {
     $pending=mvQuery('SELECT COUNT(*) FROM marks WHERE received IS NULL')->fetchColumn();
     echo json_encode(['ok'=>true,'rows'=>$rows,'pending'=>$pending],JSON_THROW_ON_ERROR);
 } catch(Throwable $e) {
-    http_response_code(500);
-    error_log('RH bridge: '.get_class($e).' '.$e->getCode());
-    echo '{"ok":false}';
+    $code=$e instanceof PDOException ? ($e->errorInfo[1]??$e->getCode()) : get_class($e);
+    error_log("RH bridge: $stage $code");
+    if (!$diagnostic) http_response_code(500);
+    echo json_encode($authorized ? ['ok'=>false,'etapa'=>$stage,'codigo'=>$code] : ['ok'=>false]);
 }
