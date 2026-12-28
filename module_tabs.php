@@ -61,6 +61,7 @@ function portal_icon(string $name): string
         'access' => '<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>',
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',
         'checador' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'movil' => '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="m9 11 2 2 4-4M11 18h2"/>',
         'overtime' => '<circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/>',
         'vacations' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 2 2 5-5"/>',
         'credentials' => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 15a3 3 0 0 1 6 0m3-5h4m-4 4h4"/>',

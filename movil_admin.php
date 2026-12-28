@@ -1,4 +1,17 @@
 <?php
+require_once __DIR__.'/auth.php';
+if ((empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') && !portal_is_local_request()) {
+    if ($_SERVER['REQUEST_METHOD']==='GET' && !empty($_SERVER['SERVER_ADDR'])
+        && $_SERVER['SERVER_ADDR']===($_SERVER['REMOTE_ADDR']??'')
+        && !isset($_SERVER['HTTP_FORWARDED']) && !isset($_SERVER['HTTP_X_FORWARDED_FOR'])
+        && !isset($_SERVER['HTTP_X_REAL_IP'])) {
+        $port=(int)($_SERVER['SERVER_PORT']??80);
+        header('Location: http://localhost'.($port===80?'':':'.$port).$_SERVER['SCRIPT_NAME'],true,302);
+        exit;
+    }
+    http_response_code(403);
+    exit('Para administrar el checador desde otro equipo usa HTTPS. En el servidor de XAMPP abre RH desde localhost.');
+}
 require_once __DIR__.'/movil_base.php';
 require_admin();
 try {

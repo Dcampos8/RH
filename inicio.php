@@ -11,6 +11,7 @@ $descriptions = [
     'credentials' => 'Vigencias de licencias y aptos médicos.',
     'calendar' => 'Descansos obligatorios y fechas de la empresa.',
     'checador' => 'Asistencia, checadas y horarios.',
+    'movil' => 'Sucursales, accesos y checadas desde el celular.',
     'access' => 'Consulta e impresión individual de accesos del checador y ADMP24.',
     'overtime' => 'Capturas y consulta de horas extras.',
     'payroll' => 'Incidencias, importes estimados y cierre de periodos.',
