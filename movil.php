@@ -67,9 +67,7 @@ try {
                 exit(json_encode($station && $station['qr'] ? mvQr($station['station'],intdiv(time(),30)) : null));
             }
             if ($action==='punch') {
-                mvCheck($station && $station['tablet'],'Estación desactivada.');
-                $emp=mvLogin($station['id']);
-                $_SESSION['mvResult']=mvPunch($emp,$station,'tablet');
+                throw new DomainException('Escanea el QR desde tu celular para registrar tu checada.');
             }
         }
     } elseif ($action==='login') {

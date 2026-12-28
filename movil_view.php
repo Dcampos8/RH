@@ -5,7 +5,6 @@ mvHeader($kiosk?'Estación de asistencia':'Mi checador');
 <?php unset($_SESSION['mvResult']);
 if ($kiosk && !$station): mvForm('pair'); ?>
 <label>Código de estación de RH<input name="code" required></label><button>Vincular tablet</button></form>
-<a href="movil.php">Acceso personal</a>
 <?php elseif (!$kiosk && !$user): ?>
 <form method="post" autocomplete="on"><input type="hidden" name="csrf" value="<?=csrf_token()?>"><input type="hidden" name="action" value="login">
 <label>Número de empleado<input name="pin" inputmode="numeric" autocomplete="username" required></label>
@@ -17,22 +16,19 @@ if ($kiosk && !$station): mvForm('pair'); ?>
 <?php else: $site=$station?:$user; ?>
 <h2><?=mvHtml(($user?$user['emp_firstname'].' · ':'').$site['nombre'])?></h2>
 <?php if ($station && $station['qr']): ?>
-<div id="qr" data-value="<?=mvQr($site['station'],intdiv(time(),30))?>"></div>
-<p>Escanea desde Mi checador. El código cambia cada 30 segundos.</p>
-<script src="assets/qrcode.js"></script>
+<div id="qr" data-value="<?=mvQr($site['station'],intdiv(time(),30))?>">Generando QR…</div>
+<p>Escanea el QR desde Mi checador en tu celular. El código cambia cada 30 segundos.</p>
+<script src="assets/qrcode.js?v=2"></script>
+<?php elseif ($station): ?>
+<p>Estación vinculada. Solicita a RH que active el QR de esta sucursal y recarga la pantalla.</p>
 <?php endif;
-if ($station?$station['tablet']:($user['gps']||$user['qr'])): mvForm('punch');
-if ($station): ?>
-<label>Número de empleado<input name="pin" inputmode="numeric" required autocomplete="off"></label>
-<label>Código de acceso del reloj<input name="pass" type="password" inputmode="numeric" required autocomplete="new-password"></label>
-<?php else: ?>
+if (!$kiosk && $user && ($user['gps']||$user['qr'])): mvForm('punch'); ?>
 <label>Verificación<select name="mode">
 <?php if ($user['gps']): ?><option value="gps">GPS + selfie</option><?php endif ?>
 <?php if ($user['qr']): ?><option value="qr">Escanear QR</option><?php endif ?>
 </select></label>
-<p>En GPS se guardarán tu foto y ubicación al confirmar.</p>
-<video hidden muted playsinline autoplay></video><script src="assets/dist/jsQR.js"></script>
-<?php endif ?>
+<p id="modeHelp" aria-live="polite"></p>
+<video hidden muted playsinline autoplay></video><script src="assets/dist/jsQR.js?v=2"></script>
 <label>Movimiento<select name="move"><?php foreach(MOVES as $k=>$v): ?><option value="<?=$k?>"><?=$v?></option><?php endforeach ?></select></label>
 <button>Registrar checada</button></form>
 <?php endif; if ($user): ?>
@@ -40,5 +36,5 @@ if ($station): ?>
 <?php foreach($history??[] as $h): ?><p><?=mvHtml(substr($h['punch_time'],0,16).' · '.(MOVES[$h['movimiento']]??'Reloj').' '.($h['modo']??''))?></p><?php endforeach ?>
 <?php mvForm('logout') ?><button>Cerrar sesión</button></form>
 <?php endif; endif ?>
-<script src="assets/movil.js"></script></main></html>
+<script src="assets/movil.js?v=4"></script></main></html>
 

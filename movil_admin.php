@@ -37,7 +37,7 @@ try {
         $radius=(int)$_POST['radio'];
         mvCheck($name!=='' && $radius>=10 && $radius<=5000,'Revisa nombre y radio.');
         $values=[$name,...mvSiteCoordinates($_POST),$radius,
-            (int)isset($_POST['gps']),(int)isset($_POST['qr']),(int)isset($_POST['tablet'])];
+            (int)isset($_POST['gps']),(int)isset($_POST['qr']),0];
         if ($id) mvQuery('UPDATE dbo.rh_site SET nombre=?,lat=?,lon=?,radio=?,gps=?,qr=?,tablet=? WHERE id=?',[...$values,$id]);
         else mvQuery('INSERT dbo.rh_site(nombre,lat,lon,radio,gps,qr,tablet) VALUES(?,?,?,?,?,?,?)',$values);
     }
@@ -99,7 +99,7 @@ foreach ([...($sites??[]),['id'=>0,'nombre'=>'','radio'=>100]] as $s): ?>
 <input required type="text" name="coordinates" placeholder="21.831475, -102.279674" value="<?=isset($s['lat'])?mvHtml(sprintf('%.12F, %.12F',$s['lat'],$s['lon'])):''?>">
 <small>Pega las dos coordenadas juntas, tal como aparecen en Google Maps.</small></label>
 <label>Radio en metros<input required type="number" min="10" max="5000" step="1" name="radio" value="<?=mvHtml($s['radio'])?>"></label>
-<?php foreach(['gps'=>'GPS + selfie','qr'=>'QR','tablet'=>'Tablet'] as $k=>$label): ?>
+<?php foreach(['gps'=>'GPS + selfie','qr'=>'QR en tablet de vigilancia'] as $k=>$label): ?>
 <label><input type="checkbox" name="<?=$k?>" <?=!empty($s[$k])?'checked':''?>> <?=$label?></label>
 <?php endforeach ?>
 <button>Guardar sucursal</button></form>

@@ -1,12 +1,20 @@
 import unittest
 from unittest.mock import Mock, patch
-from cloud_bridge import sync, store
+from cloud_bridge import sync, store, diagnostic, ImportCursor
 
 ROW = dict(uuid='1'*32,emp=3,pin='003',site=4,punch_time='2026-06-01 03:47:11',
            movimiento=0,modo='qr',lat=None,lon=None,foto=None)
 
 
 class BridgeTest(unittest.TestCase):
+    def test_diagnostic(self):
+        cursor = ImportCursor(Mock())
+        cursor.execute('INSERT dbo.rh_evidence(punch) VALUES(?)', 10)
+        message = diagnostic(Exception('42000','dato privado (229) (SQLExecDirectW)'),cursor.stage)
+        self.assertIn('INSERT dbo.rh_evidence',message)
+        self.assertIn('229',message)
+        self.assertNotIn('privado',message)
+
     def test_retry(self):
         cursor = Mock()
         cursor.fetchone.side_effect = [None,(3,),(77,),(77,)]
@@ -14,6 +22,7 @@ class BridgeTest(unittest.TestCase):
         store(cursor,ROW,lambda *_: (True,None))
         inserts=[c.args for c in cursor.execute.call_args_list if 'INSERT dbo.att_punches' in c.args[0]]
         self.assertEqual(len(inserts),1)
+        self.assertIn('OUTPUT inserted.id INTO @new',inserts[0][0])
         self.assertEqual(str(inserts[0][1][1]),ROW['punch_time'])
 
     @patch('cloud_bridge.catalog',return_value={})

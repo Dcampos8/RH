@@ -2,10 +2,16 @@ const qrBox = document.querySelector('#qr')
 const statusBox = document.querySelector('[role=status]')
 if (qrBox) {
     function draw(value) {
+        if (typeof qrcode !== 'function') {
+            qrBox.textContent = 'No se pudo cargar el generador QR. Recarga la estación o avisa a RH.'
+            return
+        }
+        if (qrBox.dataset.rendered === value && qrBox.querySelector('svg')) return
         const qr = qrcode(0, 'M')
         qr.addData(value)
         qr.make()
         qrBox.innerHTML = qr.createSvgTag(6, 24)
+        qrBox.dataset.rendered = value
     }
     draw(qrBox.dataset.value)
     setInterval(async () => {
@@ -24,6 +30,7 @@ if (video) {
     const form = video.closest('form')
     const button = form.querySelector('button')
     const mode = form.elements.mode
+    const help = document.querySelector('#modeHelp')
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d',{willReadFrequently:true})
     let stream, timer
@@ -34,7 +41,11 @@ if (video) {
         video.hidden = true
         button.disabled = false
         mode.disabled = false
-        button.textContent = 'Abrir cámara'
+        const qr = mode.value === 'qr'
+        button.textContent = qr ? 'Escanear QR de la sucursal' : 'Abrir cámara para selfie'
+        if (help) help.textContent = qr
+            ? 'Elige el movimiento y apunta al QR de la pantalla de la sucursal. La lectura registra tu checada automáticamente, sin foto ni GPS.'
+            : 'Al confirmar, RH recibe tu foto y ubicación.'
     }
     function capture() {
         const scale = Math.min(1, 720 / Math.max(video.videoWidth,video.videoHeight))
@@ -61,7 +72,10 @@ if (video) {
         timer = setTimeout(scan,250)
     }
     stopCamera()
-    mode.onchange = stopCamera
+    mode.onchange = () => {
+        stopCamera()
+        statusBox.textContent = ''
+    }
     window.addEventListener('pagehide',stopCamera)
     form.onsubmit = async event => {
         event.preventDefault()
@@ -71,6 +85,11 @@ if (video) {
         try {
             if (!stream) {
                 const gps = mode.value === 'gps'
+                if (!gps && typeof jsQR !== 'function') {
+                    stopCamera()
+                    statusBox.textContent = 'No se cargó el lector QR. Recarga la app o avisa a RH.'
+                    return
+                }
                 stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:gps?'user':'environment'}})
                 video.srcObject = stream
                 video.hidden = false

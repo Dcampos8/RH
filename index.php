@@ -32,6 +32,7 @@ try {
         'estado' => $filterStatus,
         'empleado' => $filterEmployee,
         'departamento' => $filterDepartment,
+        'locations' => true,
     ]);
     $rows = $report['rows'];
     $graceMinutes = $report['grace_minutes'];
@@ -122,6 +123,13 @@ $attendanceColumns = [
 <span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
 <?php elseif ($key === 'empleado'): ?>
 <?=h($row[$key])?>
+<?php if (!empty($row['ubicaciones'])): ?>
+<details><summary>Ver ubicación (<?=count($row['ubicaciones'])?>)</summary>
+<ul><?php foreach ($row['ubicaciones'] as $location): ?>
+<li><?=h($location['hora'])?><br><?=h($location['coordenadas'])?><br>
+<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=<?=rawurlencode($location['coordenadas'])?>">Abrir en Google Maps</a></li>
+<?php endforeach ?></ul></details>
+<?php endif ?>
 <details><summary>Ver cálculo</summary>
 <dl><?php foreach ($row['diagnostico'] as $label => $value): ?><dt><?=h($label)?></dt><dd><?=h($value)?></dd><?php endforeach; ?></dl>
 <ul><?php foreach ($row['marcas_originales'] as $mark): ?><li><?=h($mark)?></li><?php endforeach; ?></ul>

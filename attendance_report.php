@@ -21,8 +21,12 @@ function build_attendance_report(PDO $pdo, string $from, string $to, array $filt
         throw new InvalidArgumentException('El rango de fechas no es válido o excede 367 días.');
     }
 
-    $sql = <<<'SQL'
+    $withLocations = !empty($filters['locations']) && $pdo->query("SELECT OBJECT_ID('dbo.rh_evidence','U')")->fetchColumn();
+    $locationFields = $withLocations ? 'ev.lat, ev.lon,' : '';
+    $locationJoin = $withLocations ? 'LEFT JOIN dbo.rh_evidence ev ON ev.punch=p.id' : '';
+    $sql = <<<SQL
 SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
+       $locationFields
        COALESCE(d.dept_name, N'') AS departamento,
        CONVERT(char(10), p.punch_time, 23) AS fecha,
        p.punch_time, p.punch_type, p.workstate, p.workcode,
@@ -33,6 +37,7 @@ SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
        CONVERT(time(0), ps.shift_start) AS inicio_anterior,
        CONVERT(time(0), ps.shift_end) AS fin_anterior
 FROM dbo.att_punches AS p
+$locationJoin
 JOIN dbo.hr_employee AS e ON e.id = p.emp_id
 LEFT JOIN dbo.hr_department AS d ON d.id = e.emp_dept
 LEFT JOIN dbo.att_terminal AS t ON t.id = p.terminal_id
@@ -199,6 +204,10 @@ SQL;
                 'Descuento' => '$' . number_format(($lateMinutes ?? 0) * 3, 2),
             ],
             'marcas_originales' => array_column($punches, 'punch_time'),
+            'ubicaciones' => $withLocations ? array_map(static fn($p) => [
+                'hora'=>substr((string)$p['punch_time'],0,19),
+                'coordenadas'=>sprintf('%.6F, %.6F',(float)$p['lat'],(float)$p['lon']),
+            ], array_filter($visiblePunches,static fn($p)=>isset($p['lat'],$p['lon']))) : [],
             'fecha' => $reportDate,
             'entrada_nocturna' => $overnight && $entryOnReportDate,
             'estado_salida' => $departureStatus,

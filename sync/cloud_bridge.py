@@ -59,6 +59,35 @@ def catalog(cursor):
     return {'sites': sites, 'accounts': mobile_accounts(accounts,os.environ['RH_CLOUD_SECRET'])}
 
 
+class ImportCursor:
+    """Solo registra la operación, nunca sus parámetros."""
+    def __init__(self, cursor):
+        self.cursor = cursor
+        self.stage = 'validacion'
+
+    def execute(self, sql, *args):
+        table = re.search(r'dbo\.\w+', sql)
+        self.stage = ('INSERT' if sql.startswith('DECLARE @new') else sql.split()[0]) + ' ' + (table.group() if table else 'metadatos')
+        return self.cursor.execute(sql, *args)
+
+    def fetchone(self):
+        return self.cursor.fetchone()
+
+
+def diagnostic(exc, stage):
+    state = str(exc.args[0]) if exc.args else ''
+    if not re.fullmatch('[A-Z0-9]{5}', state):
+        state = '-'
+    codes = re.findall(r'\((-?\d{1,8})\)(?=\s|$)', str(exc))
+    hints = {'208':'tabla inexistente', '207':'columna inexistente',
+             '229':'permiso insuficiente', '334':'trigger incompatible con OUTPUT',
+             '515':'falta un campo obligatorio', '547':'restriccion de integridad',
+             '2627':'clave duplicada', '2601':'indice unico', '8152':'dato demasiado largo',
+             '2628':'dato demasiado largo', '245':'conversion de tipo'}
+    code = next((c for c in codes if c in hints), codes[0] if codes else '-')
+    return f'{type(exc).__name__} | {stage} | SQLSTATE {state} | SQL {code} {hints.get(code,"")}'
+
+
 def store(cursor, row, allocate_id):
     uid = row['uuid']
     if not re.fullmatch('[a-f0-9]{32}', uid):
@@ -78,7 +107,11 @@ def store(cursor, row, allocate_id):
     if not identity:
         columns.insert(0,'id')
         params.insert(0,next_id)
-    cursor.execute(f"INSERT dbo.att_punches ({','.join(columns)}) OUTPUT inserted.id VALUES ({','.join('?' for _ in params)})",params)
+    # OUTPUT directo falla cuando la tabla del reloj tiene triggers habilitados.
+    cursor.execute(f"""DECLARE @new TABLE (punch bigint);
+        INSERT dbo.att_punches ({','.join(columns)})
+        OUTPUT inserted.id INTO @new(punch) VALUES ({','.join('?' for _ in params)});
+        SELECT punch FROM @new;""",params)
     punch = cursor.fetchone()[0]
     cursor.execute('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto) VALUES(?,?,?,?,?,?,?)',
         punch,row['site'],row['modo'],row['movimiento'],row['lat'],row['lon'],row['foto'])
@@ -105,13 +138,15 @@ def sync(conn, allocate_id, request=post):
             pending = batch['pending']
             accepted = []
             for row in batch['rows']:
+                tracked = ImportCursor(cursor)
                 try:
-                    store(cursor,row,allocate_id)
+                    store(tracked,row,allocate_id)
+                    tracked.stage = 'COMMIT'
                     conn.commit()
                 except Exception as exc:
                     conn.rollback()
                     failed.add(row['uuid'])
-                    print('Pendiente',row['uuid'],type(exc).__name__,file=sys.stderr)
+                    print('Pendiente',row['uuid'],diagnostic(exc,tracked.stage),file=sys.stderr)
                     continue
                 accepted.append(row['uuid'])
             if accepted:
