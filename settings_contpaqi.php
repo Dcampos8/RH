@@ -17,7 +17,7 @@ if ($consultar) {
             $errors[]=$e->getMessage();
             break;
         } catch (PDOException $e) {
-            $errors[]="$empresa ($base) · SQLSTATE ".$e->getCode().'. Revisa conexión, certificado y permisos de lectura.';
+            $errors[]="$empresa ($base) · ".nominas_diagnostico($e);
         }
     }
     if (!$errors) {

@@ -6,6 +6,32 @@ const NOMINAS_EMPRESAS = [
     10 => ['TV1','ctTV1'],
 ];
 
+function nominas_diagnostico(PDOException $error): string
+{
+    $state = (string)($error->errorInfo[0] ?? $error->getCode());
+    $native = $error->errorInfo[1] ?? null;
+    // Clasificar internamente el mensaje ODBC sin exponer usuarios ni la cadena de conexión.
+    $message = $error->getMessage().' '.($error->errorInfo[2] ?? '');
+    $detail = match (true) {
+        (int)$native === 18456, $state === '28000' => 'SQL Server rechazó el inicio de sesión.',
+        (int)$native === 4060 => 'El usuario no puede abrir esta base. Revisa su nombre y acceso.',
+        (int)$native === 229 => 'Falta permiso de lectura en el catálogo.',
+        (int)$native === 208 => 'Revisa que existan las tablas de Nóminas en esta base.',
+        preg_match('/certificate|certificado|principal name|nombre de (?:entidad de )?seguridad|entidad de certificaci/i',$message) === 1 =>
+            'Certificado del servidor SQL. Revisa la cadena de confianza y que el nombre de conexión coincida con el certificado.',
+        preg_match('/TLS|SSL Provider|proveedor SSL|handshake/i',$message) === 1 =>
+            'Falló la negociación de cifrado con SQL Server. Revisa TLS y el controlador ODBC.',
+        preg_match('/locating server|instance specified|localizar.*servidor|instancia especificada/i',$message) === 1 =>
+            'No se localizó la instancia. Comprueba SQL Server Browser o indica el puerto TCP real en nominas_server.',
+        (int)$native === 10061 => 'Conexión rechazada. Verifica el servicio SQL y el puerto TCP de la instancia.',
+        in_array($state,['HYT00','HYT01'],true), (int)$native === 10060 =>
+            'Tiempo de espera agotado. Verifica la conexión desde el servidor de RH al puerto de SQLEXPRESS.',
+        $state === '08001' => 'No se pudo establecer la conexión. Comprueba el puerto TCP de SQLEXPRESS desde el servidor RH.',
+        default => 'No se pudo consultar el catálogo de Nóminas.',
+    };
+    return 'SQLSTATE '.$state.(is_numeric($native) ? ' · ODBC '.$native : '').' · '.$detail;
+}
+
 function nominas_catalogo(int $empresa, array $config): array
 {
     $database = NOMINAS_EMPRESAS[$empresa][1];
