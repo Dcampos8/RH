@@ -21,6 +21,7 @@ function portal_modules(): array
         ['credentials', 'Licencias y aptos médicos', 'licencias_aptos.php', has_permission('credentials_view')],
         ['calendar', 'Calendario laboral', 'calendario.php', has_permission('calendar_view')],
         ['checador', 'Checador', $checadorRoute, has_permission('checador_module_view')],
+        ['movil', 'Checador móvil', 'movil_admin.php', is_admin_user()],
         ['access', 'Entrega de accesos', 'entrega_accesos.php', is_admin_user()],
         ['overtime', 'Horas extras', 'horas_extras.php', has_permission('overtime_capture') || has_permission('overtime_review') || has_permission('overtime_periods')],
         ['payroll', 'Reporte para Nóminas', 'prenomina.php', has_permission('payroll_manage')],

@@ -2,6 +2,16 @@
 
 La raíz `RH` es la carpeta pública y contiene la aplicación PHP. La sincronización del F19 se ejecuta con el único componente Python, en `sync/`. Los datos de empleados y checadas permanecen en la base existente `CHECADOR` (`HPSERVER1\COMPAC`, `192.168.10.38`); el reloj es ZKTeco F19 (`192.168.10.149`).
 
+## Checador móvil
+
+1. En una instalación existente ejecuta `sql/movil.sql` en SQL Server sobre CHECADOR. En instalaciones nuevas selecciona Checador. Publica el portal con HTTPS, PHP con PDO_SQLSRV y reloj del servidor sincronizado con la hora de Ciudad de México. La aplicación requiere conexión.
+2. Como superadministrador abre **Checador móvil**. Crea la sucursal con coordenadas decimales, radio en metros y modalidades permitidas. Asigna cada PIN activo a una sucursal con una contraseña propia. Para restablecer la contraseña vuelve a guardar el acceso. Al revocar o cambiar el acceso se invalida la sesión móvil.
+3. En el teléfono abre `movil.php` y elige Agregar a pantalla de inicio en el navegador. El gestor de contraseñas puede guardar las credenciales. Recordarme conserva un token durante 30 días. Sin marcarlo, la sesión dura hasta 12 horas o hasta que se elimine la cookie de sesión. Un nuevo inicio de sesión personal sustituye al anterior.
+4. Para QR o tablet genera un código en la sucursal. En un dispositivo dedicado, sin sesión administrativa y con el guardado de contraseñas desactivado en el navegador, abre `movil.php?station=1` y captura el código en 10 minutos. Se admite una estación por sucursal durante 180 días. Recarga al cambiar modalidades. Desvincúlala si se pierde. En el teléfono selecciona el movimiento antes de escanear el QR. El escaneo registra automáticamente.
+5. Prueba con un empleado antes de habilitar al resto. Verifica las marcas en el reporte, la hora y la evidencia en administración. Se usa `att_punches` con terminal nula y códigos 0, 2, 3 y 1. La aplicación bloquea nuevas marcas durante 60 segundos si la anterior ya está en la base. El reloj físico sincronizado después puede aportar marcas adicionales.
+
+GPS y selfie guardan coordenadas y JPEG en `rh_evidence` sin borrado automático. Define permisos, aviso y plazo de conservación antes de activar esta opción. La selfie permite revisión manual. El GPS depende del teléfono y un QR puede compartirse durante su vigencia de hasta 60 segundos.
+
 ## Base de datos y acceso
 
 - El inicio de sesión utiliza `dbo.sys_user`, que ya existe en CHECADOR. Se usa `username` y `user_pwd`; no se crea una tabla de usuarios paralela.
