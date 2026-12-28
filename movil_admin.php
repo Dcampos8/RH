@@ -14,6 +14,21 @@ if ((empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off') && !portal_is_local_
 }
 require_once __DIR__.'/movil_base.php';
 require_admin();
+function mvSiteCoordinates(array $form): array {
+    $pair=$form['coordinates']??null;
+    if ($pair===null) {
+        $pair=($form['lat']??'').','.($form['lon']??'');
+    }
+    $pair=str_replace(['−'," "],['-',' '],trim((string)$pair));
+    $number='([+-]?[0-9]+(?:[.][0-9]+)?)';
+    mvCheck(preg_match('/^'.$number.'(?:\s*[,;]\s*|\s+)'.$number.'$/D',$pair,$parts)===1,
+        'Pega la latitud y la longitud separadas por una coma. Ejemplo: 21.831475, -102.279674');
+    $lat=(float)$parts[1];
+    $lon=(float)$parts[2];
+    mvCheck(abs($lat)<=90,'La latitud debe estar entre -90 y 90. Revisa el orden de las coordenadas.');
+    mvCheck(abs($lon)<=180,'La longitud debe estar entre -180 y 180.');
+    return [$lat,$lon];
+}
 try {
     $action=mvAction();
     $id=(int)($_POST['site']??0);
@@ -21,7 +36,7 @@ try {
         $name=trim($_POST['nombre']);
         $radius=(int)$_POST['radio'];
         mvCheck($name!=='' && $radius>=10 && $radius<=5000,'Revisa nombre y radio.');
-        $values=[$name,mvNumber('lat',90),mvNumber('lon',180),$radius,
+        $values=[$name,...mvSiteCoordinates($_POST),$radius,
             (int)isset($_POST['gps']),(int)isset($_POST['qr']),(int)isset($_POST['tablet'])];
         if ($id) mvQuery('UPDATE dbo.rh_site SET nombre=?,lat=?,lon=?,radio=?,gps=?,qr=?,tablet=? WHERE id=?',[...$values,$id]);
         else mvQuery('INSERT dbo.rh_site(nombre,lat,lon,radio,gps,qr,tablet) VALUES(?,?,?,?,?,?,?)',$values);
@@ -80,9 +95,11 @@ foreach ([...($sites??[]),['id'=>0,'nombre'=>'','radio'=>100]] as $s): ?>
 <?php mvForm('site') ?>
 <input type="hidden" name="site" value="<?=$s['id']?>">
 <label>Nombre<input name="nombre" maxlength="80" required value="<?=mvHtml($s['nombre'])?>"></label>
-<?php foreach(['lat'=>'Latitud','lon'=>'Longitud','radio'=>'Radio en metros'] as $k=>$label): ?>
-<label><?=$label?><input required type="number" step="<?=$k==='radio'?'1':'any'?>" name="<?=$k?>" value="<?=mvHtml($s[$k]??'')?>"></label>
-<?php endforeach; foreach(['gps'=>'GPS + selfie','qr'=>'QR','tablet'=>'Tablet'] as $k=>$label): ?>
+<label>Coordenadas (latitud, longitud)
+<input required type="text" name="coordinates" placeholder="21.831475, -102.279674" value="<?=isset($s['lat'])?mvHtml(sprintf('%.12F, %.12F',$s['lat'],$s['lon'])):''?>">
+<small>Pega las dos coordenadas juntas, tal como aparecen en Google Maps.</small></label>
+<label>Radio en metros<input required type="number" min="10" max="5000" step="1" name="radio" value="<?=mvHtml($s['radio'])?>"></label>
+<?php foreach(['gps'=>'GPS + selfie','qr'=>'QR','tablet'=>'Tablet'] as $k=>$label): ?>
 <label><input type="checkbox" name="<?=$k?>" <?=!empty($s[$k])?'checked':''?>> <?=$label?></label>
 <?php endforeach ?>
 <button>Guardar sucursal</button></form>
