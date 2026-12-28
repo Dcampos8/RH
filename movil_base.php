@@ -64,20 +64,21 @@ function mvCookie($name,$value,$expires=0) {
     setcookie($name,$value,['expires'=>$expires,'secure'=>true,'httponly'=>true,'samesite'=>'Strict','path'=>rtrim(dirname($_SERVER['SCRIPT_NAME']),'/').'/']);
 }
 function mvEvidence($site,$mode) {
-    if ($mode==='tablet') return [null,null,null];
+    mvCheck(in_array($mode,['gps','qr'],true),'Usa el celular para registrar la checada.');
     if ($mode==='qr') {
         $slot=intdiv(time(),30);
         mvCheck($site['station'] && (hash_equals(mvQr($site['station'],$slot),$_POST['qr']??'') ||
             hash_equals(mvQr($site['station'],$slot-1),$_POST['qr']??'')),'QR vencido o de otra sucursal.');
-        return [null,null,null];
     }
     $lat=mvNumber('lat',90);
     $lon=mvNumber('lon',180);
-    $accuracy=mvNumber('accuracy',$site['radio']);
+    $accuracy=mvNumber('accuracy',PHP_FLOAT_MAX);
+    mvCheck($accuracy>0,'Se requiere ubicación. Activa el GPS e intenta de nuevo.');
     $a=sin(deg2rad($lat-$site['lat'])/2)**2 + cos(deg2rad($lat))*cos(deg2rad($site['lat']))*sin(deg2rad($lon-$site['lon'])/2)**2;
-    mvCheck($accuracy>0 && 12742000*asin(sqrt(min(1,$a)))<=$site['radio'],'Fuera del radio de la sucursal.');
+    $distance=12742000*asin(sqrt(max(0,min(1,$a))));
+    if ($mode==='qr') return [$lat,$lon,null,$distance,$accuracy];
     $photo=$_POST['foto']??'';
     mvCheck(strlen($photo)<500000 && ($bytes=base64_decode($photo,true)) && ($info=@getimagesizefromstring($bytes))
         && $info[2]===IMAGETYPE_JPEG && max($info[0],$info[1])<=800 && min($info[0],$info[1])>=120,'Selfie inválida.');
-    return [$lat,$lon,$photo];
+    return [$lat,$lon,$photo,$distance,$accuracy];
 }

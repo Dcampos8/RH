@@ -22,8 +22,8 @@ function mvLogin($site=null) {
 function mvPunch($emp,$site,$mode) {
     $move=filter_var($_POST['move']??'',FILTER_VALIDATE_INT);
     mvCheck($move!==false && isset(MOVES[$move]) && in_array($mode,['gps','qr','tablet'],true) && $site[$mode],'Modalidad o movimiento no disponible.');
-    [$lat,$lon,$photo]=mvEvidence($site,$mode);
-    if (defined('RH_CLOUD')) return cloudPunch($emp,$site,$mode,$move,$lat,$lon,$photo);
+    [$lat,$lon,$photo,$distance,$accuracy]=mvEvidence($site,$mode);
+    if (defined('RH_CLOUD')) return cloudPunch($emp,$site,$mode,$move,$lat,$lon,$photo,$distance,$accuracy);
     $now=date('Y-m-d\TH:i:s');
     $last=mvQuery('SELECT TOP 1 id FROM dbo.att_punches WITH (UPDLOCK,HOLDLOCK)
         WHERE emp_id=? AND punch_time>=DATEADD(second,-60,CAST(? AS datetime2)) AND punch_time<=CAST(? AS datetime2)',[$emp,$now,$now])->fetchColumn();
@@ -37,8 +37,8 @@ function mvPunch($emp,$site,$mode) {
     }
     $marks=implode(',',array_fill(0,count($params),'?'));
     $id=mvQuery("INSERT dbo.att_punches ($fields) OUTPUT INSERTED.id VALUES ($marks)",$params)->fetchColumn();
-    mvQuery('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto) VALUES(?,?,?,?,?,?,?)',
-        [$id,$site['id'],$mode,$move,$lat,$lon,$photo]);
+    mvQuery('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto,distance_m,radius_m,accuracy_m) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        [$id,$site['id'],$mode,$move,$lat,$lon,$photo,$distance,$site['radio'],$accuracy]);
     db()->commit();
     return MOVES[$move].' registrada · '.substr($now,11);
 }

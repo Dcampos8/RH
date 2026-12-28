@@ -20,6 +20,8 @@ CREATE TABLE dbo.rh_evidence (
  punch bigint PRIMARY KEY, site int NOT NULL REFERENCES dbo.rh_site(id),
  modo varchar(10) NOT NULL, movimiento int NOT NULL, lat float, lon float, foto varchar(max)
 );
+IF COL_LENGTH('dbo.rh_evidence','distance_m') IS NULL
+ALTER TABLE dbo.rh_evidence ADD distance_m float NULL, radius_m int NULL, accuracy_m float NULL;
 IF OBJECT_ID(N'dbo.rh_cloud_receipt', N'U') IS NULL
 CREATE TABLE dbo.rh_cloud_receipt (
  uuid char(32) PRIMARY KEY, punch bigint NOT NULL UNIQUE,

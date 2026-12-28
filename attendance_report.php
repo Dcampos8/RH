@@ -2,6 +2,27 @@
 declare(strict_types=1);
 require_once __DIR__ . '/attendance_helpers.php';
 
+function attendance_location(array $p): array
+{
+    $saved = isset($p['distance_m'], $p['radius_m']);
+    $radius = $p['radius_m'] ?? $p['site_radius'];
+    if ($saved) {
+        $distance = (float)$p['distance_m'];
+    } else {
+        $a = sin(deg2rad($p['lat']-$p['site_lat'])/2)**2
+            + cos(deg2rad($p['lat']))*cos(deg2rad($p['site_lat']))*sin(deg2rad($p['lon']-$p['site_lon'])/2)**2;
+        $distance = 12742000*asin(sqrt(max(0,min(1,$a))));
+    }
+    return [
+        'hora'=>substr((string)$p['punch_time'],0,19),
+        'coordenadas'=>sprintf('%.6F, %.6F',(float)$p['lat'],(float)$p['lon']),
+        'sucursal'=>$p['site_name'], 'modo'=>strtoupper($p['modo']),
+        'fuera'=>$distance > $radius, 'distancia'=>round($distance,1), 'radio'=>$radius,
+        'precision'=>isset($p['accuracy_m']) ? round($p['accuracy_m'],1) : null,
+        'historico'=>$saved,
+    ];
+}
+
 /**
  * Construye el reporte de checador (empleado/día) aplicando los filtros.
  * Lo usan index.php (tabla) y export_att.php (CSV) para que siempre coincidan.
@@ -22,8 +43,13 @@ function build_attendance_report(PDO $pdo, string $from, string $to, array $filt
     }
 
     $withLocations = !empty($filters['locations']) && $pdo->query("SELECT OBJECT_ID('dbo.rh_evidence','U')")->fetchColumn();
-    $locationFields = $withLocations ? 'ev.lat, ev.lon,' : '';
-    $locationJoin = $withLocations ? 'LEFT JOIN dbo.rh_evidence ev ON ev.punch=p.id' : '';
+    $locationFields = $withLocations ? 'ev.lat, ev.lon, ev.modo, suc.nombre AS site_name,
+        suc.lat AS site_lat,suc.lon AS site_lon,suc.radio AS site_radius,' : '';
+    if ($withLocations && $pdo->query("SELECT COL_LENGTH('dbo.rh_evidence','distance_m')")->fetchColumn()) {
+        $locationFields .= 'ev.distance_m,ev.radius_m,ev.accuracy_m,';
+    }
+    $locationJoin = $withLocations ? 'LEFT JOIN dbo.rh_evidence ev ON ev.punch=p.id
+        LEFT JOIN dbo.rh_site suc ON suc.id=ev.site' : '';
     $sql = <<<SQL
 SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname,
        $locationFields
@@ -204,10 +230,8 @@ SQL;
                 'Descuento' => '$' . number_format(($lateMinutes ?? 0) * 3, 2),
             ],
             'marcas_originales' => array_column($punches, 'punch_time'),
-            'ubicaciones' => $withLocations ? array_map(static fn($p) => [
-                'hora'=>substr((string)$p['punch_time'],0,19),
-                'coordenadas'=>sprintf('%.6F, %.6F',(float)$p['lat'],(float)$p['lon']),
-            ], array_filter($visiblePunches,static fn($p)=>isset($p['lat'],$p['lon']))) : [],
+            'ubicaciones' => $withLocations ? array_map('attendance_location',
+                array_filter($visiblePunches,static fn($p)=>isset($p['lat'],$p['lon']))) : [],
             'fecha' => $reportDate,
             'entrada_nocturna' => $overnight && $entryOnReportDate,
             'estado_salida' => $departureStatus,

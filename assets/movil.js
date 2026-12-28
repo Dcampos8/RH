@@ -44,7 +44,7 @@ if (video) {
         const qr = mode.value === 'qr'
         button.textContent = qr ? 'Escanear QR de la sucursal' : 'Abrir cámara para selfie'
         if (help) help.textContent = qr
-            ? 'Elige el movimiento y apunta al QR de la pantalla de la sucursal. La lectura registra tu checada automáticamente, sin foto ni GPS.'
+            ? 'Elige el movimiento y escanea el QR de la sucursal. Se registrará tu checada con ubicación, sin foto.'
             : 'Al confirmar, RH recibe tu foto y ubicación.'
     }
     function capture() {
@@ -63,12 +63,30 @@ if (video) {
         }
         form.submit()
     }
+    async function register(evidence) {
+        stopCamera()
+        mode.disabled = button.disabled = form.elements.move.disabled = true
+        statusBox.textContent = 'Obteniendo ubicación…'
+        try {
+            const {coords} = await new Promise((resolve,reject) =>
+                navigator.geolocation.getCurrentPosition(resolve,reject,
+                    {enableHighAccuracy:true,timeout:20000,maximumAge:0}))
+            if (![coords.latitude,coords.longitude,coords.accuracy].every(Number.isFinite) || coords.accuracy<=0)
+                throw new Error('GPS')
+            form.elements.move.disabled = false
+            send({...evidence,lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy})
+        } catch {
+            stopCamera()
+            form.elements.move.disabled = false
+            statusBox.textContent = 'Checada sin registrar. Activa la ubicación, permite el acceso y vuelve a intentar.'
+        }
+    }
     function scan() {
         if (!stream) return
         capture()
         const frame = ctx.getImageData(0,0,canvas.width,canvas.height)
         const code = jsQR(frame.data,canvas.width,canvas.height)
-        if (code && /^[a-f0-9]{64}$/.test(code.data)) return send({qr:code.data})
+        if (code && /^[a-f0-9]{64}$/.test(code.data)) return register({qr:code.data})
         timer = setTimeout(scan,250)
     }
     stopCamera()
@@ -108,11 +126,7 @@ if (video) {
                 statusBox.textContent = ''
             } else {
                 capture()
-                statusBox.textContent = 'Obteniendo ubicación…'
-                const {coords} = await new Promise((resolve,reject) =>
-                    navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:15000}))
-                send({lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy,
-                    foto:canvas.toDataURL('image/jpeg',0.8).split(',')[1]})
+                await register({foto:canvas.toDataURL('image/jpeg',0.8).split(',')[1]})
             }
         } catch {
             stopCamera()

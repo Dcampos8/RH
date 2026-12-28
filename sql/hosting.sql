@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS marks (
  uuid CHAR(32) PRIMARY KEY, emp INT NOT NULL, pin VARCHAR(30) NOT NULL, site INT NOT NULL,
  punch_time DATETIME NOT NULL, movimiento TINYINT NOT NULL, modo VARCHAR(10) NOT NULL,
  lat DOUBLE, lon DOUBLE, foto MEDIUMTEXT, received DATETIME, attempted DATETIME,
+ distance_m DOUBLE, radius_m INT, accuracy_m DOUBLE,
  INDEX(emp,punch_time), INDEX(received,attempted,punch_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS bridge_state (

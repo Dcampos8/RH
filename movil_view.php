@@ -36,5 +36,5 @@ if (!$kiosk && $user && ($user['gps']||$user['qr'])): mvForm('punch'); ?>
 <?php foreach($history??[] as $h): ?><p><?=mvHtml(substr($h['punch_time'],0,16).' · '.(MOVES[$h['movimiento']]??'Reloj').' '.($h['modo']??''))?></p><?php endforeach ?>
 <?php mvForm('logout') ?><button>Cerrar sesión</button></form>
 <?php endif; endif ?>
-<script src="assets/movil.js?v=4"></script></main></html>
+<script src="assets/movil.js?v=5"></script></main></html>
 

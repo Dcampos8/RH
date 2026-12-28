@@ -19,7 +19,7 @@ try {
             'bridge_state'=>'id,updated,digest',
             'sites'=>'id,nombre,lat,lon,radio,gps,qr,tablet,revision,pairing,pair_until,station',
             'accounts'=>'employee_id,emp,emp_firstname,site,pin,token,vence,fallos,bloqueo,active',
-            'marks'=>'uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto,received,attempted'
+            'marks'=>'uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto,received,attempted,distance_m,radius_m,accuracy_m'
         ] as $table=>$columns) {
             $stage=$table;
             mvQuery("SELECT $columns FROM $table LIMIT 0")->closeCursor();

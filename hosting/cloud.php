@@ -25,14 +25,14 @@ function db(){
         PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
 }
 require_once __DIR__.'/movil_base.php';
-function cloudPunch($emp,$site,$mode,$move,$lat,$lon,$photo) {
+function cloudPunch($emp,$site,$mode,$move,$lat,$lon,$photo,$distance,$accuracy) {
     $pin=mvQuery('SELECT emp FROM accounts WHERE employee_id=? AND site=? AND active=1 FOR UPDATE',[$emp,$site['id']])->fetchColumn();
     mvCheck($pin!==false,'Acceso revocado.');
     $now=date('Y-m-d H:i:s');
     $last=mvQuery('SELECT uuid FROM marks WHERE emp=? AND punch_time>=DATE_SUB(?,INTERVAL 60 SECOND) LIMIT 1 FOR UPDATE',[$emp,$now])->fetchColumn();
     mvCheck(!$last,'Ya existe una checada en el último minuto.');
-    mvQuery('INSERT INTO marks(uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        [bin2hex(random_bytes(16)),$emp,$pin,$site['id'],$now,$move,$mode,$lat,$lon,$photo]);
+    mvQuery('INSERT INTO marks(uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto,distance_m,radius_m,accuracy_m) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [bin2hex(random_bytes(16)),$emp,$pin,$site['id'],$now,$move,$mode,$lat,$lon,$photo,$distance,$site['radio'],$accuracy]);
     db()->commit();
     return MOVES[$move].' registrada · '.$now;
 }
@@ -73,7 +73,7 @@ function cloudSync($data) {
 }
 function cloudPull(){
     db()->beginTransaction();
-    $rows=mvQuery('SELECT uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto FROM marks
+    $rows=mvQuery('SELECT uuid,emp,pin,site,punch_time,movimiento,modo,lat,lon,foto,distance_m,radius_m,accuracy_m FROM marks
         WHERE received IS NULL ORDER BY attempted,punch_time,uuid LIMIT 10 FOR UPDATE')->fetchAll();
     foreach ($rows as $row) mvQuery('UPDATE marks SET attempted=UTC_TIMESTAMP() WHERE uuid=?',[$row['uuid']]);
     db()->commit();
@@ -81,7 +81,7 @@ function cloudPull(){
 }
 function cloudConfirm($ids){
     db()->beginTransaction();
-    foreach ($ids as $id) mvQuery('UPDATE marks SET received=UTC_TIMESTAMP(),foto=NULL,lat=NULL,lon=NULL
+    foreach ($ids as $id) mvQuery('UPDATE marks SET received=UTC_TIMESTAMP(),foto=NULL,lat=NULL,lon=NULL,distance_m=NULL,radius_m=NULL,accuracy_m=NULL
         WHERE uuid=? AND received IS NULL',[$id]);
     db()->exec('DELETE FROM marks WHERE received < UTC_TIMESTAMP()-INTERVAL 30 DAY LIMIT 500');
     db()->commit();

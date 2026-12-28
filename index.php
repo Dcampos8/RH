@@ -124,9 +124,15 @@ $attendanceColumns = [
 <?php elseif ($key === 'empleado'): ?>
 <?=h($row[$key])?>
 <?php if (!empty($row['ubicaciones'])): ?>
-<details><summary>Ver ubicación (<?=count($row['ubicaciones'])?>)</summary>
+<?php $outside=count(array_filter(array_column($row['ubicaciones'],'fuera'))); ?>
+<details><summary><span class="badge <?=$outside?'badge-late':'badge-ok'?>"><?=$outside?'Fuera de rango ('.$outside.')':'Dentro de rango'?></span> Ver ubicación (<?=count($row['ubicaciones'])?>)</summary>
 <ul><?php foreach ($row['ubicaciones'] as $location): ?>
-<li><?=h($location['hora'])?><br><?=h($location['coordenadas'])?><br>
+<li><?=h($location['hora'].' · '.$location['modo'])?><br>
+<?=h($location['sucursal'])?> · <b><?=$location['fuera']?'Fuera de rango':'Dentro de rango'?></b><br>
+<?=h($location['distancia'])?> m del centro · Radio <?=h($location['radio'])?> m<br>
+<?php if (!$location['historico']): ?>Calculado con la configuración actual<br><?php endif ?>
+<?php if ($location['precision']!==null): ?>Precisión estimada ±<?=h($location['precision'])?> m<br><?php endif ?>
+<?=h($location['coordenadas'])?><br>
 <a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=<?=rawurlencode($location['coordenadas'])?>">Abrir en Google Maps</a></li>
 <?php endforeach ?></ul></details>
 <?php endif ?>

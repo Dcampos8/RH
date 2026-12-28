@@ -113,8 +113,9 @@ def store(cursor, row, allocate_id):
         OUTPUT inserted.id INTO @new(punch) VALUES ({','.join('?' for _ in params)});
         SELECT punch FROM @new;""",params)
     punch = cursor.fetchone()[0]
-    cursor.execute('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto) VALUES(?,?,?,?,?,?,?)',
-        punch,row['site'],row['modo'],row['movimiento'],row['lat'],row['lon'],row['foto'])
+    cursor.execute("""INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto,distance_m,radius_m,accuracy_m)
+        VALUES(?,?,?,?,?,?,?,?,?,?)""",punch,row['site'],row['modo'],row['movimiento'],
+        row['lat'],row['lon'],row['foto'],row.get('distance_m'),row.get('radius_m'),row.get('accuracy_m'))
     cursor.execute('INSERT dbo.rh_cloud_receipt(uuid,punch) VALUES(?,?)',uid,punch)
 
 
