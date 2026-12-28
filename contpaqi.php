@@ -64,15 +64,37 @@ function nominas_normalizar(string $texto): string
     return mb_strtoupper(trim(preg_replace('/\s+/u',' ',$texto)),'UTF-8');
 }
 
+function nominas_numero($codigo): ?string
+{
+    $codigo=trim((string)$codigo);
+    $numero=ltrim($codigo,'0');
+    return $numero!=='' && preg_match('/^[0-9]+$/D',$codigo) ? 'n'.$numero : null;
+}
+
+function nominas_estados_sistema(iterable $empleados): array
+{
+    $estados=[];
+    foreach ($empleados as $empleado) {
+        $key=nominas_numero($empleado['codigo']);
+        if ($key===null) continue;
+        $estado=strtoupper(trim((string)$empleado['estatus']));
+        $estados[$key]=isset($estados[$key]) ? 'Código ambiguo' : match ($estado) {
+            'A','ACTIVO'=>'Activo',
+            'B','BAJA'=>'Baja',
+            'I','INACTIVO'=>'Inactivo',
+            ''=>'Sin estatus',
+            default=>$estado,
+        };
+    }
+    return $estados;
+}
+
 function nominas_comparar(array $catalogos, array $locales): array
 {
     $grupos = [];
     foreach ($catalogos + [0=>$locales] as $empresa=>$filas) {
         foreach ($filas as $fila) {
-            $codigo = trim((string)$fila['codigo']);
-            $numero = ltrim($codigo,'0');
-            $valido = $numero !== '' && preg_match('/^[0-9]+$/D',$codigo);
-            $key = $valido ? 'n'.$numero : 'invalido'.count($grupos);
+            $key = nominas_numero($fila['codigo']) ?? 'invalido'.count($grupos);
             $fila['empresa'] = $empresa;
             $fila['nombre_completo'] = trim($fila['nombre'].' '.$fila['apellidopaterno'].' '.($fila['apellidomaterno']??''));
             $fila['estado'] = trim((string)$fila['estado']);
@@ -91,13 +113,13 @@ function nominas_comparar(array $catalogos, array $locales): array
             $motivos = [];
             if ($key[0]==='i') $estado='Código inválido';
             elseif ($duplicado) $estado='Código ambiguo';
-            elseif (!$fila['empresa']) $estado='Solo RH';
+            elseif (!$fila['empresa']) $estado='Solo Checador';
             elseif ($fila['estado']==='B') {
                 $estado = !$vigentes && !empty($local['estado']) ? 'Revisar baja' : 'Baja histórica';
             } elseif (!in_array($fila['estado'],['A','R'],true)) $estado='Revisar estado';
             elseif (!$local) $estado='Solo Nóminas';
             else {
-                if (!$local['estado']) $motivos[]='Inactivo en RH';
+                if (!$local['estado']) $motivos[]='Inactivo en Checador';
                 foreach (['nombre_completo'=>'Nombre','departamento'=>'Departamento'] as $campo=>$label) {
                     if (nominas_normalizar((string)$fila[$campo])!==nominas_normalizar((string)$local[$campo])) $motivos[]=$label;
                 }
