@@ -4,19 +4,19 @@ require_once __DIR__.'/movil_base.php';
 function mvLogin($site=null) {
     mvCheck(is_string($_POST['pin']??null) && preg_match('/^[0-9]{1,30}$/D',trim($_POST['pin'])),'Número de empleado inválido.');
     db()->beginTransaction();
-    $row=mvQuery(defined('RH_CLOUD')?'SELECT * FROM accounts WHERE pin=? AND active=1 AND (bloqueo IS NULL OR bloqueo<UTC_TIMESTAMP()) FOR UPDATE':
+    $row=mvQuery(defined('RH_CLOUD')?'SELECT employee_id AS emp,site,pin AS clave FROM accounts WHERE emp=? AND active=1 AND (bloqueo IS NULL OR bloqueo<UTC_TIMESTAMP()) FOR UPDATE':
         'SELECT m.*,e.emp_pin,e.emp_code FROM dbo.rh_mobile m WITH (UPDLOCK) JOIN dbo.hr_employee e ON e.id=m.emp
         WHERE e.emp_pin=? AND e.emp_active=1 AND (m.bloqueo IS NULL OR m.bloqueo<SYSUTCDATETIME())',[trim($_POST['pin'])])->fetch(PDO::FETCH_ASSOC);
     $message='Acceso incorrecto o bloqueado. Después de 5 intentos espera 15 minutos.';
     mvCheck($row && (!$site || $site==$row['site']),$message);
     if (!mvCodeMatches($row,$_POST['pass']??null)) {
-        mvQuery(defined('RH_CLOUD')?'UPDATE accounts SET bloqueo=IF(fallos>=4,UTC_TIMESTAMP()+INTERVAL 15 MINUTE,NULL),fallos=MOD(fallos+1,5) WHERE emp=?':
+        mvQuery(defined('RH_CLOUD')?'UPDATE accounts SET bloqueo=IF(fallos>=4,UTC_TIMESTAMP()+INTERVAL 15 MINUTE,NULL),fallos=MOD(fallos+1,5) WHERE employee_id=?':
             'UPDATE dbo.rh_mobile SET bloqueo=CASE WHEN fallos>=4 THEN DATEADD(minute,15,SYSUTCDATETIME()) END,
             fallos=(fallos+1)%5 WHERE emp=?',[$row['emp']]);
         db()->commit();
         throw new DomainException($message);
     }
-    mvQuery(defined('RH_CLOUD')?'UPDATE accounts SET fallos=0,bloqueo=NULL WHERE emp=?':'UPDATE dbo.rh_mobile SET fallos=0,bloqueo=NULL WHERE emp=?',[$row['emp']]);
+    mvQuery(defined('RH_CLOUD')?'UPDATE accounts SET fallos=0,bloqueo=NULL WHERE employee_id=?':'UPDATE dbo.rh_mobile SET fallos=0,bloqueo=NULL WHERE emp=?',[$row['emp']]);
     return $row['emp'];
 }
 function mvPunch($emp,$site,$mode) {
@@ -78,7 +78,7 @@ try {
         $remember=isset($_POST['remember']);
         $params=[hash('sha256',$key),$remember?720:12,$emp];
         if (defined('RH_CLOUD')) {
-            mvQuery('UPDATE accounts SET token=?,vence=UTC_TIMESTAMP()+INTERVAL ? HOUR WHERE emp=?',$params);
+            mvQuery('UPDATE accounts SET token=?,vence=UTC_TIMESTAMP()+INTERVAL ? HOUR WHERE employee_id=?',$params);
         } else {
             mvQuery('UPDATE dbo.rh_mobile SET clave=?,token=?,vence=DATEADD(hour,?,SYSUTCDATETIME()) WHERE emp=?',
                 [mvSessionProof($key,$_POST['pass']),...$params]);
@@ -90,8 +90,8 @@ try {
         mvCookie('rh_mobile','',1);
     } elseif (isset($_COOKIE['rh_mobile'])) {
         if ($action==='punch') db()->beginTransaction();
-        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.emp,m.emp_firstname FROM accounts m JOIN sites s ON s.id=m.site
-            WHERE m.token=? AND m.vence>UTC_TIMESTAMP() AND m.active=1 AND LEFT(m.clave,4)=\'ec1:\' FOR UPDATE':
+        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.employee_id AS emp,m.emp_firstname FROM accounts m JOIN sites s ON s.id=m.site
+            WHERE m.token=? AND m.vence>UTC_TIMESTAMP() AND m.active=1 AND LEFT(m.pin,4)=\'ec1:\' FOR UPDATE':
             'SELECT s.*,m.emp,e.emp_firstname,e.emp_pin,e.emp_code,m.clave FROM dbo.rh_mobile m WITH (UPDLOCK)
             JOIN dbo.rh_site s ON m.site=s.id JOIN dbo.hr_employee e ON e.id=m.emp
             WHERE m.token=? AND m.vence>SYSUTCDATETIME() AND e.emp_active=1',[$token])->fetch(PDO::FETCH_ASSOC);
