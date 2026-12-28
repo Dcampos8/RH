@@ -13,6 +13,22 @@ function mvQuery($sql, $params=[]) {
 function mvCheck($ok,$message) {
     if (!$ok) throw new DomainException($message);
 }
+function mvValidCode($pin,$code) {
+    $pin=trim((string)$pin);
+    $code=trim((string)$code);
+    return $pin!=='' && $code!=='' && $pin!==$code;
+}
+function mvCodeMatches($row,$input) {
+    if (!is_string($input) || $input==='') return false;
+    if (defined('RH_CLOUD')) {
+        $message='rh-mobile:v1:'.$row['emp'].':'.$input;
+        return hash_equals($row['clave'],'ec1:'.hash_hmac('sha256',$message,cloudConfig()['secret']));
+    }
+    return mvValidCode($row['emp_pin'],$row['emp_code']) && hash_equals(trim((string)$row['emp_code']),$input);
+}
+function mvSessionProof($key,$code) {
+    return 'session:'.hash_hmac('sha256',trim((string)$code),$key);
+}
 function mvHtml($text) {
     return htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
 }

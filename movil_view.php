@@ -8,11 +8,11 @@ if ($kiosk && !$station): mvForm('pair'); ?>
 <a href="movil.php">Acceso personal</a>
 <?php elseif (!$kiosk && !$user): ?>
 <form method="post" autocomplete="on"><input type="hidden" name="csrf" value="<?=csrf_token()?>"><input type="hidden" name="action" value="login">
-<label>PIN de empleado<input name="pin" autocomplete="username" required></label>
-<label>Contraseña<input type="password" name="pass" autocomplete="current-password" required></label>
+<label>Número de empleado<input name="pin" inputmode="numeric" autocomplete="username" required></label>
+<label>Código de acceso del reloj<input type="password" name="pass" inputmode="numeric" autocomplete="current-password" required></label>
 <label><input type="checkbox" name="remember"> Recordarme 30 días en este celular</label>
 <button>Iniciar sesión</button></form>
-<p>Para guardar tu contraseña, acepta la opción de tu navegador. Si la olvidaste, solicita una nueva a RH.</p>
+<p>Usa tu código actual, incluidos los ceros iniciales. Si lo olvidaste, consulta a RH.</p>
 <a href="?station=1">Configurar estación</a>
 <?php else: $site=$station?:$user; ?>
 <h2><?=mvHtml(($user?$user['emp_firstname'].' · ':'').$site['nombre'])?></h2>
@@ -23,8 +23,8 @@ if ($kiosk && !$station): mvForm('pair'); ?>
 <?php endif;
 if ($station?$station['tablet']:($user['gps']||$user['qr'])): mvForm('punch');
 if ($station): ?>
-<label>PIN de empleado<input name="pin" required autocomplete="off"></label>
-<label>Contraseña<input name="pass" type="password" required autocomplete="new-password"></label>
+<label>Número de empleado<input name="pin" inputmode="numeric" required autocomplete="off"></label>
+<label>Código de acceso del reloj<input name="pass" type="password" inputmode="numeric" required autocomplete="new-password"></label>
 <?php else: ?>
 <label>Verificación<select name="mode">
 <?php if ($user['gps']): ?><option value="gps">GPS + selfie</option><?php endif ?>

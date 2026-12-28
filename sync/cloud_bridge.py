@@ -1,5 +1,6 @@
 """Puente saliente HTTPS. Reutiliza el entorno y la conexión del sincronizador F19."""
 import json
+import hmac
 import os
 import re
 import sys
@@ -33,15 +34,29 @@ def records(cursor, sql):
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+def mobile_accounts(rows, secret):
+    result = []
+    for row in rows:
+        pin = str(row['pin']).strip()
+        code = str(row['emp_code'] if row['emp_code'] is not None else '').strip()
+        if not pin or not code or pin == code:
+            continue
+        message = f"rh-mobile:v1:{row['emp']}:{code}".encode('utf-8')
+        result.append(dict(emp=row['emp'], site=row['site'], pin=pin,
+                           emp_firstname=row['emp_firstname'][:100],
+                           clave='ec1:' + hmac.digest(secret.encode('utf-8'), message, 'sha256').hex()))
+    return result
+
+
 def catalog(cursor):
     sites = records(cursor, """SELECT id,nombre,lat,lon,radio,gps,qr,tablet,
         CONVERT(varchar(40),pair_until,126) AS revision,
         CASE WHEN pair_until>SYSUTCDATETIME() THEN pairing END AS pairing,
         CONVERT(varchar(19),pair_until,120) AS pair_until FROM dbo.rh_site ORDER BY id""")
-    accounts = records(cursor, """SELECT m.emp,m.site,m.clave,e.emp_pin AS pin,e.emp_firstname
+    accounts = records(cursor, """SELECT m.emp,m.site,e.emp_code,e.emp_pin AS pin,e.emp_firstname
         FROM dbo.rh_mobile m JOIN dbo.hr_employee e ON e.id=m.emp
         WHERE e.emp_active=1 ORDER BY m.emp""")
-    return {'sites': sites, 'accounts': accounts}
+    return {'sites': sites, 'accounts': mobile_accounts(accounts,os.environ['RH_CLOUD_SECRET'])}
 
 
 def store(cursor, row, allocate_id):

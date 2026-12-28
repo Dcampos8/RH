@@ -5,7 +5,7 @@
 1. Usa un sitio propio con HTTPS, PHP 8.2 o superior, PDO MySQL y una base MySQL 8 o MariaDB 10.4 o superior vacía. No uses las tablas, cuentas ni secretos de Ticket. En el panel del hosting crea la base y su usuario, selecciona esa base en phpMyAdmin e importa hosting.sql.
 2. Sube solo el contenido de public_html al directorio público del sitio. Coloca rh-cloud.example.php junto a public_html, fuera de ella (también cuando el sitio está en public_html/checador) y renómbralo rh-cloud.php. Configura el DSN, usuario, contraseña y un secreto aleatorio exclusivo. Para generarlo usa en una consola privada `php -r "echo bin2hex(random_bytes(32));"`. No lo incluyas en la APK. La cuenta MySQL solo requiere SELECT, INSERT, UPDATE y DELETE después de instalar.
 3. Abre https://TU-SITIO/movil.php. En la APK selecciona Cambiar servidor y usa esa misma dirección. Activa una tablet desde esa página con el código generado en RH local. Espera un ciclo de sincronización antes de usar el código. Cada código es válido 10 minutos. El portal local y el hosting mantienen sesiones separadas.
-4. No publiques el proyecto RH completo ni el archivo ZIP. El hosting recibe nombre de pila, PIN, identificador, hash de la contraseña móvil, sucursal y métodos permitidos. Las fotos y coordenadas se eliminan del hosting al confirmar la importación. El historial confirmado se limpia después de 30 días. Los pendientes permanecen hasta confirmarse. Controla el espacio y protege los respaldos.
+4. No publiques el proyecto RH completo ni el archivo ZIP. El hosting recibe nombre de pila, PIN, identificador, verificador HMAC del código del reloj, sucursal y métodos permitidos. Las fotos y coordenadas se eliminan del hosting al confirmar la importación. El historial confirmado se limpia después de 30 días. Los pendientes permanecen hasta confirmarse. Controla el espacio y protege los respaldos.
 
 ## Servidor local
 
@@ -16,4 +16,3 @@
 5. El portal local, el hosting y el reloj funcionan de manera independiente. Dos checadas reales realizadas en medios distintos pueden aparecer como dos registros. El puente evita duplicar un mismo envío. La app de internet muestra solo su historial. El reporte de RH reúne las tres fuentes. No se restringen los movimientos por horario. Se conserva la protección de 60 segundos por canal y la validación GPS, QR o tablet.
 
 Para regenerar el ZIP desde el repositorio usa sync/package-cloud.ps1. No incluye credenciales locales.
-

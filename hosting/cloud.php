@@ -56,7 +56,7 @@ function cloudSync($data) {
                  $s['revision']??null,$s['pairing']??null,$s['pair_until']??null]);
         }
         foreach ($data['accounts'] as $a) {
-            mvCheck(password_get_info($a['clave'])['algo']!==null,'Hash no compatible');
+            mvCheck(preg_match('/^ec1:[a-f0-9]{64}$/D',$a['clave'])===1,'Actualiza el puente de RH');
             mvQuery('INSERT INTO accounts(emp,pin,emp_firstname,site,clave,active) VALUES(?,?,?,?,?,1)
                 ON DUPLICATE KEY UPDATE token=IF(clave=VALUES(clave) AND site=VALUES(site) AND pin=VALUES(pin),token,NULL),
                 bloqueo=IF(clave=VALUES(clave),bloqueo,NULL),fallos=IF(clave=VALUES(clave),fallos,0),

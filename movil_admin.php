@@ -32,17 +32,28 @@ try {
             [$code?hash('sha256',$code):null,$id]);
         if ($code) $_SESSION['mvNotice']="Código de estación (10 minutos) · $code";
     }
+    if ($action==='bulk') {
+        mvCheck($id>0 && isset($_POST['confirm']),'Selecciona una sucursal y confirma la asignación.');
+        $added=mvQuery("INSERT dbo.rh_mobile(emp,site,clave)
+            SELECT e.id,?,'pendiente' FROM dbo.hr_employee e
+            WHERE e.emp_active=1 AND NULLIF(LTRIM(RTRIM(e.emp_code)),'') IS NOT NULL
+            AND NULLIF(LTRIM(RTRIM(CONVERT(varchar(30),e.emp_pin))),'') IS NOT NULL
+            AND LTRIM(RTRIM(e.emp_code))<>LTRIM(RTRIM(CONVERT(varchar(30),e.emp_pin)))
+            AND NOT EXISTS(SELECT 1 FROM dbo.rh_mobile m WITH (UPDLOCK,HOLDLOCK) WHERE m.emp=e.id)",[$id]);
+        $_SESSION['mvNotice']='Asignaciones nuevas: '.$added->rowCount();
+    }
     if ($action==='account') {
-        $emp=mvQuery('SELECT id FROM dbo.hr_employee WHERE emp_pin=? AND emp_active=1',[trim($_POST['pin'])])->fetchColumn();
-        mvCheck($emp,'PIN de empleado activo no encontrado.');
+        $employee=mvQuery('SELECT id,emp_pin,emp_code,emp_active FROM dbo.hr_employee WHERE emp_pin=?',[trim($_POST['pin'])])->fetch(PDO::FETCH_ASSOC);
+        mvCheck($employee,'Empleado no encontrado.');
+        $emp=$employee['id'];
         if (!$id) mvQuery('DELETE FROM dbo.rh_mobile WHERE emp=?',[$emp]);
         else {
-            $pass=$_POST['pass'];
-            mvCheck(strlen($pass)>=10 && strlen($pass)<=72,'Usa de 10 a 72 bytes para la contraseña.');
+            mvCheck($employee['emp_active'] && mvValidCode($employee['emp_pin'],$employee['emp_code']),
+                'Revisa en Empleados que esté activo y tenga un código diferente del número de empleado.');
             mvQuery('MERGE dbo.rh_mobile WITH (HOLDLOCK) AS m USING (SELECT CAST(? AS int) emp) x ON m.emp=x.emp
                 WHEN MATCHED THEN UPDATE SET site=?,clave=?,token=NULL,fallos=0,bloqueo=NULL
                 WHEN NOT MATCHED THEN INSERT(emp,site,clave) VALUES(x.emp,?,?);',
-                [$emp,$id,$hash=password_hash($pass,PASSWORD_DEFAULT),$id,$hash]);
+                [$emp,$id,'pendiente',$id,'pendiente']);
         }
     }
     if ($action) {
@@ -79,13 +90,21 @@ foreach ([...($sites??[]),['id'=>0,'nombre'=>'','radio'=>100]] as $s): ?>
 <input type="hidden" name="site" value="<?=$s['id']?>"><button>Reemplazar estación y generar código</button></form>
 <?php mvForm('unlink') ?><input type="hidden" name="site" value="<?=$s['id']?>"><button>Desvincular estación</button></form>
 <?php endif ?></details><?php endforeach ?>
-<h2>Acceso de empleado</h2>
+<h2>Acceso con el código del reloj</h2>
+<p>Usa el número de empleado y el código de acceso registrado en Empleados. Se excluyen los inactivos y los códigos vacíos o iguales al número de empleado.</p>
+<details><summary>Asignar empleados en bloque</summary>
+<?php mvForm('bulk') ?>
+<label>Sucursal<select required name="site"><option value="">Selecciona</option>
+<?php foreach($sites??[] as $s): ?><option value="<?=$s['id']?>"><?=mvHtml($s['nombre'])?></option><?php endforeach ?>
+</select></label>
+<label><input type="checkbox" name="confirm" required> Habilitar a todos los activos sin asignación, incluidos los accesos revocados anteriormente. Conservar las asignaciones existentes.</label>
+<button>Asignar a la sucursal</button></form></details>
+<h2>Asignación individual</h2>
 <?php mvForm('account') ?>
-<label>PIN del reloj<input name="pin" required></label>
+<label>Número de empleado<input name="pin" required></label>
 <label>Sucursal<select required name="site"><option value="">Selecciona</option>
 <?php foreach($sites??[] as $s): ?><option value="<?=$s['id']?>"><?=mvHtml($s['nombre'])?></option><?php endforeach ?>
 <option value="0">Revocar acceso</option></select></label>
-<label>Nueva contraseña (mínimo 10 caracteres, omitir al revocar)<input type="password" name="pass" autocomplete="new-password"></label>
 <button>Actualizar acceso y cerrar sesión móvil</button></form>
 <h2>Últimas checadas</h2>
 <?php foreach($recent??[] as $r): ?>
