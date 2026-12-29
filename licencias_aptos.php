@@ -50,7 +50,7 @@ try {
 <div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div>
 <?php render_module_tabs('credentials'); ?>
 <h1>Licencias y aptos médicos</h1>
-<?php if (is_admin_user()): ?><p><a class="button button-secondary" href="telegram_credentials.php">Configurar Telegram</a></p><?php endif; ?>
+<?php if (is_admin_user()): ?><p><a class="button" href="gafetes.php">Generar gafete</a> <a class="button button-secondary" href="telegram_credentials.php">Configurar Telegram</a></p><?php endif; ?>
 <form method="get" class="filters" id="credential-filters">
 <label>Empleado o departamento<input type="search" name="q" value="<?=h($search)?>" placeholder="Nombre, departamento o ID"></label>
 <label>Tipo de empleado<select name="empleado_tipo">

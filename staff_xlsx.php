@@ -57,11 +57,12 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
             $worksheet = $xml->appendChild($xml->createElementNS($ns, 'worksheet'));
             $cols = $worksheet->appendChild($xml->createElementNS($ns, 'cols'));
             $labels = $rows[0];
+            $attendanceWidths = [31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58, 21, 22];
             foreach ($labels as $column => $label) {
                 $col = $cols->appendChild($xml->createElementNS($ns, 'col'));
                 $col->setAttribute('min', (string)($column + 1));
                 $col->setAttribute('max', (string)($column + 1));
-                $col->setAttribute('width', $attendanceFormat ? (string)[31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58][$column] : (in_array($label, ['Empleado', 'Nombre del colaborador', 'Departamento'], true) ? '38' : ($firstSheetTitle !== null ? '22' : '19')));
+                $col->setAttribute('width', $attendanceFormat ? (string)($attendanceWidths[$column] ?? 20) : (in_array($label, ['Empleado', 'Nombre del colaborador', 'Departamento'], true) ? '38' : ($firstSheetTitle !== null ? '22' : '19')));
                 $col->setAttribute('customWidth', '1');
             }
             $data = $worksheet->appendChild($xml->createElementNS($ns, 'sheetData'));
