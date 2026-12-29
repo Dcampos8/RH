@@ -52,6 +52,7 @@ function permission_catalog(): array
         'payroll_manage' => 'Capturar pagos y descuentos y exportar el reporte',
         'payroll_close' => 'Configurar semana, cerrar y reabrir (requiere gestión)',
         'checador_module_view' => 'Acceder al módulo Checador',
+        'incident_manage' => 'Registrar y cancelar incidencias de asistencia',
         'report_view' => 'Ver reportes y exportar a CSV',
         'employee_view' => 'Ver empleados del checador',
         'employee_create' => 'Dar de alta empleados y cambiar su estatus',
@@ -130,7 +131,9 @@ function current_user_permissions(): array
     if ($permissions['employee_create']) $permissions['employee_view'] = true;
     if ($permissions['schedule_manage']) $permissions['schedule_view'] = true;
     if ($permissions['legal_notifications_manage']) $permissions['legal_notifications_view'] = true;
+    if ($permissions['incident_manage']) $permissions['report_view']=true;
     if (!$permissions['checador_module_view']) {
+        $permissions['incident_manage']=false;
         foreach (['report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $permission) {
             $permissions[$permission] = false;
         }
@@ -143,6 +146,7 @@ function has_permission(string $permission): bool
     if (!array_key_exists($permission, permission_catalog())) return false;
     $installed = portal_database_config()['installed_permissions'] ?? null;
     if ($installed !== null && !in_array($permission, $installed, true)
+        && !($permission==='incident_manage' && in_array('report_view',$installed,true))
         && !(in_array($permission, ['payroll_manage','payroll_close'], true) && in_array('overtime_review', $installed, true))
         && !($permission === 'overtime_edit' && in_array('overtime_capture', $installed, true))) return false;
     if ($permission === 'overtime_approve' && is_admin_user()) return false;

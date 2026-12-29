@@ -20,6 +20,8 @@ if (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'permisos.php' && $_SE
 
 $pdo = db();
 $catalog = permission_catalog();
+$incidentReady=(bool)$pdo->query("SELECT COL_LENGTH('dbo.rh_user_permissions','incident_manage')")->fetchColumn();
+if (!$incidentReady) unset($catalog['incident_manage']);
 $payrollReady = (bool)$pdo->query("SELECT COL_LENGTH('dbo.rh_user_permissions','payroll_close')")->fetchColumn();
 $error = '';
 $notice = isset($_GET['guardado']) ? 'Permisos guardados.' : '';
@@ -86,10 +88,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$error) {
             $values = [];
             foreach ($catalog as $permission => $_label) $values[$permission] = isset($_POST['permissions'][$permission]) ? 1 : 0;
             if (!$values['checador_module_view']) {
+                if ($incidentReady) $values['incident_manage']=0;
                 foreach (['report_view', 'employee_view', 'employee_create', 'schedule_view', 'schedule_manage', 'sync_run'] as $permission) {
                     $values[$permission] = 0;
                 }
             }
+            if (!empty($values['incident_manage'])) $values['report_view']=1;
             if ($values['employee_create']) $values['employee_view'] = 1;
             if ($values['schedule_manage']) $values['schedule_view'] = 1;
             if ($values['legal_notifications_manage']) $values['legal_notifications_view'] = 1;
@@ -233,7 +237,7 @@ if ($selectedId > 0) {
 $branding = branding_settings($pdo);
 $groups = [
     ['payroll','Reporte para Nóminas', $payrollReady ? ['payroll_manage','payroll_close'] : [], 'prenomina.sql'],
-    ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'], null],
+    ['checador', 'Checador', ['checador_module_view','report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run',...($incidentReady?['incident_manage']:[])], null],
     ['overtime', 'Horas extras', $overtimeReady ? array_merge(['overtime_capture','overtime_review','overtime_periods'], $approvalReady ? ['overtime_approve'] : [], $deleteReady ? ['overtime_delete'] : [], $editReady ? ['overtime_edit'] : []) : [], 'overtime.sql'],
     ['vacations', 'Vacaciones', $vacationsReady ? array_merge(['vacations_view'], $vacationsManageReady ? ['vacations_manage'] : []) : [], 'vacations_permissions.sql'],
     ['interviews', 'Entrevistas y vacantes', $interviewsReady ? ['interviews_view','interviews_manage'] : [], 'interviews.sql'],
@@ -245,7 +249,7 @@ $groups = [
     ['settings', 'Configuración y cuentas', ['settings_manage','platform_users_manage'], null],
 ];
 $dependencies = [
-    'employee_create'=>'employee_view', 'schedule_manage'=>'schedule_view',
+    'incident_manage'=>'report_view', 'employee_create'=>'employee_view', 'schedule_manage'=>'schedule_view',
     'legal_notifications_manage'=>'legal_notifications_view', 'interviews_manage'=>'interviews_view',
     'calendar_manage'=>'calendar_view', 'vacations_manage'=>'vacations_view', 'overtime_approve'=>'overtime_review',
     'payroll_close'=>'payroll_manage',
@@ -389,7 +393,7 @@ if (editor) {
     const controls = new Map([...editor.querySelectorAll('input[name^="permissions["]')]
         .map(field => [field.name.slice(12, -1), field]));
     const dependencies = <?=json_encode($dependencies, JSON_THROW_ON_ERROR)?>;
-    const checador = ['report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'];
+    const checador = ['report_view','employee_view','employee_create','schedule_view','schedule_manage','sync_run'<?=$incidentReady?",'incident_manage'":''?>];
     const templates = {
         rh: ['checador_module_view','report_view','employee_view','overtime_review','interviews_view','interviews_manage','anniversaries_view','seniority_view','calendar_view'],
         captura: ['overtime_capture'],

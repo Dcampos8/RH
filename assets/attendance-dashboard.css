@@ -1,4 +1,13 @@
-.dashboard-totals { margin: 20px 0 4px; }
+.daily-band{background:linear-gradient(115deg,#15263d,#294869);border-radius:14px;color:white;padding:16px 20px;border-left:5px solid #ed2429}
+.daily-band label{display:inline-flex;align-items:center;gap:6px;color:white;margin-left:12px;font-size:13px}
+.daily-band input[type=checkbox]{min-height:0;width:16px;height:16px;accent-color:#ed2429}
+.daily-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.daily-cards a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px;background:white;padding:15px 18px;border:1px solid var(--line);border-top:4px solid var(--signal);border-radius:14px;color:var(--ink);text-decoration:none;font-weight:600;box-shadow:0 5px 12px #15263d08}
+.daily-cards a:is(:hover,:focus-visible){border-color:var(--signal);background:#f8fbff}
+.daily-cards span:first-child{grid-column:1/-1}
+.daily-cards strong,.daily-cards span:last-child{color:var(--signal);font-size:1.8rem}
+.daily-cards span:last-child{font-size:1.2rem}
+@media(max-width:520px){.daily-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-cards a{padding:10px;font-size:13px}}
 .dashboard-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .dashboard-chart { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .dashboard-chart canvas { width:min(230px,100%); height:auto; }
