@@ -97,7 +97,7 @@ function install_portal(array $modules, array $selected, string $server, string 
     $permissions = ['settings_manage','platform_users_manage'];
     foreach ($selected as $key) {
         $scripts = [...$scripts, ...$modules[$key][1]];
-        if ($key === 'checador') array_push($scripts, 'movil.sql', 'employee_delete.sql', 'punch_history.sql');
+        if ($key === 'checador') array_push($scripts, 'movil.sql', 'employee_delete.sql', 'punch_history.sql', 'punch_corrections.sql');
         $permissions = [...$permissions, ...$modules[$key][2]];
     }
     if (in_array('overtime', $selected, true)) {

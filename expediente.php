@@ -32,6 +32,18 @@ function expediente_semanal(PDO $db, DateTimeImmutable $start, array $groups, ar
             'entrada_extra'=>$stamp($spans[2][0]??null),'salida_extra'=>$stamp($spans[2][1]??null),
         ];
     }
+    $enabled=(bool)$db->query("SELECT OBJECT_ID('dbo.rh_punch_correction','U')")->fetchColumn();
+    $changes=[];
+    if ($enabled) {
+        $q=$db->prepare("SELECT c.punch AS folio,c.id,c.actor_id,c.actor,c.reason,c.restored,
+            CONVERT(varchar(33),c.previous_time,126) AS anterior,
+            CONVERT(varchar(33),c.corrected_time,126) AS documentada,
+            CONVERT(varchar(33),c.created_utc,126) AS registro_utc
+            FROM dbo.rh_punch_correction c JOIN dbo.rh_punch_history h ON h.id=c.punch
+            WHERE h.punch_time>=? AND h.punch_time<? ORDER BY c.id");
+        $q->execute([$from,$start->modify('+7 days')->format('Y-m-d')]);
+        while ($change=$q->fetch(PDO::FETCH_ASSOC)) $changes[$change['folio']][]=$change;
+    }
     $q=$db->prepare("SELECT id AS folio,emp_id,emp_pin,emp_firstname,emp_lastname,dept_name,
         CONVERT(varchar(33),punch_time,126) AS marca,terminal_id,terminal_name,punch_type,
         workstate,workcode,imported,CONVERT(varchar(33),archived_utc,126) AS archivo_utc
@@ -39,6 +51,7 @@ function expediente_semanal(PDO $db, DateTimeImmutable $start, array $groups, ar
     $q->execute([$from,$start->modify('+7 days')->format('Y-m-d')]);
     while ($mark=$q->fetch(PDO::FETCH_ASSOC)) {
         $id=$mark['emp_id'];
+        $mark['aclaraciones']=$changes[$mark['folio']]??[];
         if (isset($staff[$id])) $staff[$id]['originales'][]=$mark;
     }
     return [
@@ -47,6 +60,7 @@ function expediente_semanal(PDO $db, DateTimeImmutable $start, array $groups, ar
         'referencia_ordinaria_h'=>jornada_limite((int)substr($to,0,4)),
         'referencia_extra_h'=>jornada_limite_extra((int)$start->format('Y')),
         'notas'=>[
+            $enabled?'Aclaraciones en orden de registro. No modifican los cálculos.':'Bitácora de aclaraciones no disponible.',
             'Revisión interna. CURP pendiente. Verificar empresa y puesto históricos, incidencias y descansos.',
             'Cálculos operativos con comida incluida. Extras estimadas. Validar contra los originales del periodo.',
             'Los turnos pueden cruzar el periodo. El total solo incluye el tramo semanal. Racha con 6 días previos.',
@@ -88,6 +102,10 @@ function expediente_pdf(array $data): string
         $add('ORIGINALES  /  '.count($e['originales']).' marcas archivadas en el periodo');
         foreach ($e['originales'] as $m) {
             $add('#'.$m['folio'].'  '.$m['marca'].'  Tipo '.($m['punch_type']??'-').'  '.($m['terminal_name']?:'Sin terminal').'  '.($m['imported']?'Carga inicial':'Registro SQL'));
+            foreach ($m['aclaraciones'] as $c) {
+                $add('  #'.$m['folio'].($c['restored']?' Restauración':' Aclaración').' · '.$c['anterior'].' -> '.$c['documentada']);
+                $add('  '.$c['registro_utc'].' UTC · '.$c['actor'].' · '.$c['reason']);
+            }
         }
         foreach ($data['notas'] as $note) $add($note);
         foreach (array_chunk($lines,48) as $chunk) {

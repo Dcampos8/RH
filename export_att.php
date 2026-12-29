@@ -94,6 +94,8 @@ if ($mode === 'ver') {
     require_once __DIR__ . '/module_tabs.php';
     $branding = branding_settings();
     $query = ['desde' => $from, 'hasta' => $to];
+    $audit = $archive && is_admin_user();
+    if ($audit) array_unshift($headings,'Bitácora');
     ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Checadas originales</title><link rel="stylesheet" href="assets/app.css"></head>
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
@@ -103,7 +105,9 @@ if ($mode === 'ver') {
 <p><a href="index.php?<?=h(http_build_query($query))?>">Volver al reporte</a>
 <a class="button" href="export_att.php?<?=h(http_build_query($query + ['modo' => 'marcas']))?>">Descargar todas las checadas</a></p>
 <section class="card table-wrap"><table><thead><tr><?php foreach ($headings as $heading): ?><th><?=h($heading)?></th><?php endforeach; ?></tr></thead><tbody>
-<?php while ($mark = $marks->fetch(PDO::FETCH_NUM)): ?><tr><?php foreach ($mark as $field): ?><td><?=h($field ?? '—')?></td><?php endforeach; ?></tr><?php endwhile; ?>
+<?php while ($mark = $marks->fetch(PDO::FETCH_NUM)): ?><tr>
+<?php if ($audit): ?><td><a href="correccion.php?<?=h(http_build_query($query+['folio'=>$mark[0]]))?>">Revisar / corregir</a></td><?php endif; ?>
+<?php foreach ($mark as $field): ?><td><?=h($field ?? '—')?></td><?php endforeach; ?></tr><?php endwhile; ?>
 </tbody></table></section></main></body></html>
     <?php
     exit;
