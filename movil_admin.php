@@ -79,7 +79,7 @@ try {
     if (mvQuery("SELECT OBJECT_ID('dbo.rh_cloud_status')")->fetchColumn()) {
         $bridge=mvQuery('SELECT *,DATEDIFF(minute,checked_at,SYSUTCDATETIME()) AS age FROM dbo.rh_cloud_status WHERE id=1')->fetch(PDO::FETCH_ASSOC);
     }
-    $recent=mvQuery('SELECT TOP 30 r.*,s.nombre,e.emp_pin,p.punch_time FROM dbo.rh_evidence r JOIN dbo.att_punches p ON p.id=r.punch JOIN dbo.hr_employee e ON e.id=p.emp_id JOIN dbo.rh_site s ON s.id=r.site ORDER BY p.punch_time DESC')->fetchAll(PDO::FETCH_ASSOC);
+    $recent=mvQuery('SELECT TOP 30 r.*,s.nombre,e.emp_pin,p.punch_time FROM dbo.rh_evidence r JOIN dbo.att_punches p ON p.id=r.punch JOIN dbo.hr_employee e ON e.id=p.emp_id AND e.emp_active=1 JOIN dbo.rh_site s ON s.id=r.site ORDER BY p.punch_time DESC')->fetchAll(PDO::FETCH_ASSOC);
 } catch(Throwable $e) {
     $error=$e instanceof DomainException?$e->getMessage():'No se pudo completar la operación. Verifica sql/movil.sql y nombres de sucursal únicos.';
 }

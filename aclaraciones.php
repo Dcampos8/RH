@@ -25,7 +25,7 @@ try {
             $error='Revisa la solicitud y escribe una respuesta de hasta 500 caracteres.';
         } else {
             $stmt=$pdo->prepare('UPDATE dbo.rh_mobile_request SET answer=?,actor_id=?,actor=?,answered_utc=SYSUTCDATETIME()
-                OUTPUT inserted.uuid WHERE uuid=? AND answered_utc IS NULL');
+                OUTPUT inserted.uuid WHERE uuid=? AND answered_utc IS NULL AND emp IN (SELECT id FROM dbo.hr_employee WHERE emp_active=1)');
             $stmt->execute([$answer,$_SESSION['app_user_id'],$_SESSION['app_username'],$uuid]);
             if ($stmt->fetchColumn()) {
                 header('Location: aclaraciones.php?respondidas=1',true,303);
@@ -36,7 +36,7 @@ try {
     }
     $condition=$closed?'IS NOT NULL ORDER BY r.answered_utc DESC':'IS NULL ORDER BY r.created_utc';
     $rows=$pdo->query("SELECT r.*,e.emp_pin,e.emp_firstname,e.emp_lastname FROM dbo.rh_mobile_request r
-        JOIN dbo.hr_employee e ON e.id=r.emp WHERE r.answered_utc $condition")->fetchAll(PDO::FETCH_ASSOC);
+        JOIN dbo.hr_employee e ON e.id=r.emp AND e.emp_active=1 WHERE r.answered_utc $condition")->fetchAll(PDO::FETCH_ASSOC);
 } catch (DomainException $e) {
     $error=$e->getMessage();
 } catch (Throwable $e) {

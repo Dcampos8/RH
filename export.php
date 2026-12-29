@@ -32,7 +32,7 @@ OUTER APPLY (SELECT TOP (1) assignment.shift_id FROM dbo.rh_employee_schedule AS
                AND assignment.weekday = (DATEDIFF(day, CONVERT(date, '19000101', 112), CONVERT(date, p.punch_time)) % 7) + 1
              ORDER BY assignment.valid_from DESC, assignment.id DESC) AS es
 LEFT JOIN dbo.att_shift AS s ON s.id = COALESCE(dd.shift_ID, es.shift_id)
-WHERE p.punch_time >= :desde AND p.punch_time < DATEADD(day, 1, :hasta)
+WHERE e.emp_active = 1 AND p.punch_time >= :desde AND p.punch_time < DATEADD(day, 1, :hasta)
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
     $stmt = $pdo->prepare($sql);

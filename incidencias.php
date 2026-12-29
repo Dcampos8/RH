@@ -25,7 +25,7 @@ try {
     if (!$pdo->query("SELECT OBJECT_ID('dbo.rh_attendance_incident','U')")->fetchColumn()) {
         throw new DomainException('Ejecuta sql/incidencias.sql en CHECADOR para habilitar esta sección.');
     }
-    $staff=$pdo->query("SELECT id,emp_pin,emp_firstname,emp_lastname,emp_active FROM dbo.hr_employee ORDER BY emp_firstname,emp_lastname")->fetchAll(PDO::FETCH_UNIQUE|PDO::FETCH_ASSOC);
+    $staff=$pdo->query("SELECT id,emp_pin,emp_firstname,emp_lastname,emp_active FROM dbo.hr_employee WHERE emp_active=1 ORDER BY emp_firstname,emp_lastname")->fetchAll(PDO::FETCH_UNIQUE|PDO::FETCH_ASSOC);
     $ready=true;
     if ($_SERVER['REQUEST_METHOD']==='POST') {
         if (!hash_equals(csrf_token(),(string)($_POST['csrf']??''))) { http_response_code(403); exit('Recarga la página.'); }
@@ -36,7 +36,7 @@ try {
         $pdo->beginTransaction();
         if (($_POST['action']??'')==='cancel') {
             $q=$pdo->prepare('UPDATE dbo.rh_attendance_incident SET canceled_utc=SYSUTCDATETIME(),canceled_by=?,canceled_id=?,cancel_reason=?
-                OUTPUT inserted.emp,CONVERT(char(10),inserted.work_day,23) AS dia WHERE id=? AND canceled_utc IS NULL');
+                OUTPUT inserted.emp,CONVERT(char(10),inserted.work_day,23) AS dia WHERE id=? AND canceled_utc IS NULL AND emp IN (SELECT id FROM dbo.hr_employee WHERE emp_active=1)');
             $q->execute([$actor,$uid,$reason,(int)($_POST['id']??0)]);
             $record=$q->fetch(PDO::FETCH_ASSOC);
             $q->closeCursor();
@@ -57,7 +57,7 @@ try {
             if ($kind==='falta' || $kind==='retardo') {
                 $expected=$kind==='falta'?'Ausentismo':'Retardo';
                 $matched=false;
-                foreach (build_attendance_report($pdo,$from,$to,['include_inactive_marks'=>true])['rows'] as $entry) {
+                foreach (build_attendance_report($pdo,$from,$to)['rows'] as $entry) {
                     if ((int)$entry['employee_id']===$emp && $entry['estado']===$expected) {
                         $matched=true;
                         break;
@@ -65,6 +65,10 @@ try {
                 }
                 if (!$matched) throw new DomainException("El reporte no indica $expected para esta persona y fecha. Revisa las checadas.");
             }
+            $active=$pdo->prepare('SELECT id FROM dbo.hr_employee WITH (UPDLOCK,HOLDLOCK) WHERE id=? AND emp_active=1');
+            $active->execute([$emp]);
+            if (!$active->fetchColumn()) throw new DomainException('El empleado ya no está activo.');
+            $active->closeCursor();
             $check=$pdo->prepare('SELECT TOP 1 work_day FROM dbo.rh_attendance_incident WITH (UPDLOCK,HOLDLOCK)
                 WHERE emp=? AND work_day BETWEEN ? AND ? AND canceled_utc IS NULL');
             $check->execute([$emp,$from,$to]);
@@ -83,7 +87,7 @@ try {
     $start=incidentDate($from);
     $end=incidentDate($to);
     if ($end<$start || $start->diff($end)->days>366) throw new DomainException('Consulta hasta 367 días por periodo.');
-    $q=$pdo->prepare('SELECT * FROM dbo.rh_attendance_incident WHERE work_day BETWEEN ? AND ? AND (?=0 OR emp=?) ORDER BY work_day DESC,id DESC');
+    $q=$pdo->prepare('SELECT * FROM dbo.rh_attendance_incident WHERE emp IN (SELECT id FROM dbo.hr_employee WHERE emp_active=1) AND work_day BETWEEN ? AND ? AND (?=0 OR emp=?) ORDER BY work_day DESC,id DESC');
     $q->execute([$from,$to,$emp,$emp]);
     $rows=$q->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
@@ -91,7 +95,7 @@ try {
     $error=$e instanceof DomainException?$e->getMessage():'No se pudo procesar la operación. Revisa la conexión y permisos de CHECADOR.';
     if (!$e instanceof DomainException) error_log('[Incidencias] '.$e->getCode());
 }
-$employeeName=static fn($s)=>trim($s['emp_pin'].' · '.$s['emp_firstname'].' '.$s['emp_lastname']).($s['emp_active']?'':' (inactivo)');
+$employeeName=static fn($s)=>trim($s['emp_pin'].' · '.$s['emp_firstname'].' '.$s['emp_lastname']);
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Incidencias de asistencia</title><link rel="stylesheet" href="assets/app.css"></head>

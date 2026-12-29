@@ -34,7 +34,7 @@ $onlyAlerts=isset($_GET['alertas']);
 $groups=$companies=[];
 $error=$warning='';
 try {
-    $report=build_attendance_report(db(),$start->modify('-6 days')->format('Y-m-d'),$to,['empleado'=>$query,'include_inactive_marks'=>true]);
+    $report=build_attendance_report(db(),$start->modify('-6 days')->format('Y-m-d'),$to,['empleado'=>$query]);
     $groups=jornada_resumen($report['rows'],$start);
 } catch (Throwable $e) {
     error_log('[Jornada semanal] '.$e->getCode());

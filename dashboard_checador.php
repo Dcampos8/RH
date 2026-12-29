@@ -43,7 +43,7 @@ try {
         } catch (Throwable $e) { $warnings[]='No se pudieron verificar vacaciones en ADMP24.'; }
     } else $warnings[]='Las faltas no se cruzaron con vacaciones por permisos de consulta.';
     if (is_admin_user()) {
-        try { $requests=(int)$pdo->query('SELECT COUNT(*) FROM dbo.rh_mobile_request WHERE answered_utc IS NULL')->fetchColumn(); }
+        try { $requests=(int)$pdo->query('SELECT COUNT(*) FROM dbo.rh_mobile_request r JOIN dbo.hr_employee e ON e.id=r.emp AND e.emp_active=1 WHERE r.answered_utc IS NULL')->fetchColumn(); }
         catch (Throwable $e) { $warnings[]='Aclaraciones móviles no disponibles.'; }
     }
     $selected=is_string($_GET['estatus']??null) && isset(($states+$cards)[$_GET['estatus']]) ? $_GET['estatus'] : '';

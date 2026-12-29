@@ -8,7 +8,6 @@ $today = (new DateTimeImmutable('today'))->format('Y-m-d');
 $from = (string)($_GET['desde'] ?? $today);
 $to = (string)($_GET['hasta'] ?? $today);
 $filters = [
-    'include_inactive_marks' => true,
     'estado' => (string)($_GET['estado'] ?? 'todos'),
     'empleado' => (string)($_GET['empleado'] ?? ''),
     'departamento' => (string)($_GET['departamento'] ?? ''),
@@ -36,14 +35,14 @@ try {
                 emp_pin,emp_firstname,emp_lastname,dept_name,punch_type,workstate,workcode,
                 terminal_id,terminal_name,CASE WHEN imported=1 THEN N'Carga inicial' ELSE N'Al registrar en SQL' END,
                 CONVERT(varchar(33),archived_utc,126)
-                FROM dbo.rh_punch_history WHERE punch_time >= ? AND punch_time < ?
+                FROM dbo.rh_punch_history h WHERE EXISTS (SELECT 1 FROM dbo.hr_employee e WHERE e.id=h.emp_id AND e.emp_active=1) AND punch_time >= ? AND punch_time < ?
                 ORDER BY punch_time,id");
         } else {
             $marks = db()->prepare('SELECT p.id, CONVERT(varchar(30), p.punch_time, 121) AS marca,
             e.emp_pin, e.emp_firstname, e.emp_lastname, d.dept_name, p.punch_type, p.workstate, p.workcode,
             p.terminal_id, t.terminal_name
             FROM dbo.att_punches p
-            LEFT JOIN dbo.hr_employee e ON e.id = p.emp_id
+            JOIN dbo.hr_employee e ON e.id = p.emp_id AND e.emp_active=1
             LEFT JOIN dbo.hr_department d ON d.id = e.emp_dept
             LEFT JOIN dbo.att_terminal t ON t.id = p.terminal_id
             WHERE p.punch_time >= ? AND p.punch_time < ?
@@ -104,7 +103,7 @@ if ($mode === 'ver') {
 <h1>Checadas originales</h1><p><?=h($from)?> al <?=h($to)?></p>
 <p><?= $archive ? 'La carga inicial usa los datos del empleado disponibles al instalar el historial. Las marcas posteriores conservan los datos al ingresar en SQL.' : 'Historial protegido pendiente de instalación. Se muestran las marcas operativas con los datos actuales del empleado.' ?></p>
 <p><a href="index.php?<?=h(http_build_query($query))?>">Volver al reporte</a>
-<a class="button" href="export_att.php?<?=h(http_build_query($query + ['modo' => 'marcas']))?>">Descargar todas las checadas</a></p>
+<a class="button" href="export_att.php?<?=h(http_build_query($query + ['modo' => 'marcas']))?>">Descargar checadas de activos</a></p>
 <section class="card table-wrap"><table><thead><tr><?php foreach ($headings as $heading): ?><th><?=h($heading)?></th><?php endforeach; ?></tr></thead><tbody>
 <?php while ($mark = $marks->fetch(PDO::FETCH_NUM)): ?><tr>
 <?php if ($audit): ?><td><a href="correccion.php?<?=h(http_build_query($query+['folio'=>$mark[0]]))?>">Revisar / corregir</a></td><?php endif; ?>

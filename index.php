@@ -33,7 +33,6 @@ try {
         'empleado' => $filterEmployee,
         'departamento' => $filterDepartment,
         'locations' => true,
-        'include_inactive_marks' => true,
     ]);
     $rows = $report['rows'];
     $graceMinutes = $report['grace_minutes'];
@@ -107,7 +106,7 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   <div class="report-actions"><button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
   <button type="submit" formaction="export_att.php" name="modo" value="excel">Descargar Excel</button>
-  <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Ver originales de todos</button></div>
+  <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Originales de personal activo</button></div>
 </form>
 <details class="guide"><summary>Cómo se calcula la asistencia</summary><p class="hint">El conteo inicia cuando empieza el turno o al checar si se llega después. Sin horario se toma la entrada. La comida está incluida. Los turnos sin salida quedan sin total.</p><p class="hint">«Todos» incluye a todo el personal activo hasta hoy. «Sin checadas» muestra a quienes no tienen entrada ni salida. «Sin entrada registrada» muestra todas las filas sin hora de entrada. Sin checadas, el ausentismo se muestra al vencer la tolerancia de entrada o desde el inicio del día si no hay hora asignada. Se excluyen las salidas nocturnas y los días no laborables.</p>
 <p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></details></section>
@@ -138,7 +137,6 @@ $attendanceColumns = [
 <span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
 <?php elseif ($key === 'empleado'): ?>
 <strong><?=h($row['empleado'])?></strong><small><?=h($row['pin'].' · '.$row['departamento'])?></small>
-<?php if (!empty($row['inactivo'])): ?><span class="badge badge-muted">Inactivo</span><?php endif; ?>
 <?php if (array_filter(array_column($row['ubicaciones']??[],'fuera'))): ?><small class="outside">Fuera de rango</small><?php endif; ?>
 <?php elseif ($key==='detalle'): ?>
 <button type="button" aria-expanded="false" aria-controls="row-<?=$i?>" onclick="const d=document.getElementById(this.getAttribute('aria-controls'));d.hidden=!d.hidden;this.setAttribute('aria-expanded',String(!d.hidden));this.textContent=d.hidden?'Ver +':'Cerrar'">Ver +</button>

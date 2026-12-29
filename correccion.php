@@ -22,7 +22,7 @@ try {
     if ($post) $pdo->beginTransaction();
     $lock=$post?'WITH (UPDLOCK,HOLDLOCK)':'';
     $q=$pdo->prepare("SELECT emp_pin,emp_firstname,emp_lastname,CONVERT(varchar(33),punch_time,126) AS original
-        FROM dbo.rh_punch_history $lock WHERE id=?");
+        FROM dbo.rh_punch_history h $lock WHERE h.id=? AND EXISTS (SELECT 1 FROM dbo.hr_employee e WHERE e.id=h.emp_id AND e.emp_active=1)");
     $q->execute([$folio]);
     $mark=$q->fetch(PDO::FETCH_ASSOC);
     $q->closeCursor();

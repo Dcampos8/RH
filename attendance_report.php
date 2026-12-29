@@ -55,7 +55,6 @@ function build_attendance_report(PDO $pdo, string $from, string $to, array $filt
     }
     $locationJoin = $withLocations ? 'LEFT JOIN dbo.rh_evidence ev ON ev.punch=p.id
         LEFT JOIN dbo.rh_site suc ON suc.id=ev.site' : '';
-    $activeOnly = empty($filters['include_inactive_marks']) ? 'e.emp_active = 1 AND' : '';
     $sql = <<<SQL
 SELECT p.emp_id, e.emp_pin, e.emp_firstname, e.emp_lastname, e.emp_active,
        $locationFields
@@ -107,7 +106,7 @@ OUTER APPLY (
   ORDER BY assignment.valid_from DESC, assignment.id DESC
 ) AS prev_es
 LEFT JOIN dbo.att_shift AS ps ON ps.id = COALESCE(prev_dd.shift_ID, prev_es.shift_id)
-WHERE $activeOnly p.punch_time >= :desde AND p.punch_time < :limite
+WHERE e.emp_active = 1 AND p.punch_time >= :desde AND p.punch_time < :limite
 ORDER BY e.emp_firstname, e.emp_lastname, p.punch_time, p.id
 SQL;
     $graceMinutes = attendance_grace_minutes($pdo) ?? 10;
@@ -261,7 +260,6 @@ SQL;
             'entrada_fecha' => $exitOnly ? null : $firstAt->format('Y-m-d H:i:s'),
             'empleado' => trim($first['emp_firstname'] . ' ' . $first['emp_lastname']),
             'pin' => (string)$first['emp_pin'],
-            'inactivo' => empty($first['emp_active']),
             'departamento' => $deptName,
             'horario' => $first['shift_name'] ?: ($first['hora_inicio'] ?: 'Sin horario'),
             'entrada' => $entryOnReportDate ? $firstAt->format('H:i:s') : '—',
