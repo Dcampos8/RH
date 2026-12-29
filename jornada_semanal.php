@@ -23,6 +23,12 @@ $limit=jornada_limite((int)$end->format('Y'));
 $previousLimit=jornada_limite((int)$start->format('Y'));
 $query=trim((string)($_GET['empleado']??''));
 $admin=is_admin_user();
+$format=$_GET['expediente']??'';
+if ($format!=='') {
+    require_admin();
+    header('Cache-Control: private, no-store');
+    if (!in_array($format,['pdf','json'],true)) { http_response_code(400); exit; }
+}
 $company=$admin ? (string)($_GET['empresa']??'') : '';
 $onlyAlerts=isset($_GET['alertas']);
 $groups=$companies=[];
@@ -41,10 +47,14 @@ if ($admin && !$error) {
             if (!$catalog) throw new RuntimeException();
             foreach ($catalog as $item) {
                 $key=nominas_numero($item['codigo']);
-                if ($key && in_array($item['estado'],['A','R'],true)) $companies[$key][]=$id;
+                if ($key && in_array($item['estado'],['A','R'],true)) $companies[$key][]=[$id,$item['puesto']];
             }
         }
     } catch (Throwable $e) {
+        if ($format!=='' && $company!=='') {
+            http_response_code(503);
+            exit('No se pudo verificar la empresa. Reintenta cuando esté disponible Nóminas.');
+        }
         $companies=[];
         $company='';
         $warning='Nóminas no disponible. Se muestra todo el Checador sin asignar empresas.';
@@ -53,15 +63,36 @@ if ($admin && !$error) {
 $exceeded=$review=0;
 foreach ($groups as $id=>$g) {
     $matches=$companies[nominas_numero($g['pin'])]??[];
-    $code=count($matches)===1 ? $matches[0] : 0;
+    $code=count($matches)===1 ? $matches[0][0] : 0;
     $over=$g['total']>$limit*3600;
     if (($company!=='' && (string)$code!==$company) || ($onlyAlerts && !$over && !$g['avisos'])) {
         unset($groups[$id]);
         continue;
     }
     $groups[$id]['empresa']=NOMINAS_EMPRESAS[$code][0]??'Sin confirmar';
+    $groups[$id]['puesto']=$code ? $matches[0][1] : null;
+    $groups[$id]['empresa_id']=$code;
     $exceeded+=(int)$over;
     $review+=(int)(bool)$g['avisos'];
+}
+if ($format!=='') {
+    if ($error || !$groups) { http_response_code($error?503:422); exit($error?:'Sin empleados para exportar.'); }
+    require_once __DIR__.'/expediente.php';
+    try {
+        $data=expediente_semanal(db(),$start,$groups,$report['rows'],[
+            'empleado'=>$query,'empresa'=>$company,'solo_alertas'=>$onlyAlerts,
+        ],portal_database_config()['patrones']??[]);
+        $output=$format==='pdf' ? expediente_pdf($data) :
+            json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {
+        error_log('[Expediente] '.get_class($e).' '.$e->getCode());
+        http_response_code(503);
+        exit('No se pudo generar el expediente. Verifica el historial rh_punch_history y los permisos de lectura.');
+    }
+    header('Content-Type: application/'.$format);
+    header("Content-Disposition: attachment; filename=expediente_{$from}_{$to}.{$format}");
+    echo $output;
+    exit;
 }
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -79,7 +110,12 @@ foreach ($groups as $id=>$g) {
 <option value="<?=$id?>" <?=$company===(string)$id?'selected':''?>><?=h($name)?></option>
 <?php endforeach; ?></select></label><?php endif; ?>
 <label><input type="checkbox" name="alertas" <?=$onlyAlerts?'checked':''?>> Solo alertas</label>
-<button>Consultar</button><a class="button button-secondary" href="jornada_semanal.php">Esta semana</a></form>
+<button>Consultar</button><a class="button button-secondary" href="jornada_semanal.php">Esta semana</a>
+<?php if ($admin): ?>
+<button name="expediente" value="pdf">Expediente PDF</button>
+<button name="expediente" value="json">Expediente JSON</button>
+<?php endif; ?></form>
+<?php if ($admin): ?><p class="hint">El expediente usa los filtros seleccionados y requiere el historial protegido. Verifica identidad, razón social, descansos y horas antes de entregarlo.</p><?php endif; ?>
 <?php if ($error): ?><p role="alert"><?=h($error)?></p><?php else: ?>
 <section class="card"><h2><?=$start->format('d/m/Y')?> al <?=$end->format('d/m/Y')?> <?=date('Y-m-d')<=$to?'· Periodo sin cerrar':''?></h2>
 <p><strong><?=$limit?> h de referencia ordinaria · <?=jornada_limite_extra((int)$start->format('Y'))?> h de referencia extra</strong> · <?=count($groups)?> empleados · <?=$exceeded?> sobre la referencia ordinaria · <?=$review?> con pendientes</p>
