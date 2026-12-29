@@ -122,10 +122,10 @@ if ($format!=='') {
 <p class="hint">Las extras estimadas incluyen tiempo posterior al fin programado e intervalos extra separados. En semanas de transición se usa la menor referencia de cada tipo. Abre los tiempos para ver las fechas de entrada.</p>
 <p class="hint">La racha cuenta días consecutivos con turnos completos según la fecha de entrada, incluyendo hasta seis días previos. Desde el séptimo día revisa el descanso. Una marca faltante puede interrumpir el conteo. Estos avisos no autorizan pagos.</p>
 <?php if ($previousLimit!==$limit): ?><p>Semana de transición de <?=$previousLimit?> a <?=$limit?> horas. Se usa la referencia menor como aviso preventivo. Revisa ambos periodos.</p><?php endif; ?>
-<p class="hint">Se suman pares de entrada y salida, incluidos intervalos extra separados. Los turnos se cortan a medianoche del lunes. La comida está incluida en el total y se muestra aparte. Se omiten intervalos sin cerrar. Revisa descansos, turnos y régimen aplicable antes de determinar horas extraordinarias.</p>
+<p class="hint">Se cuenta desde el inicio del turno o la entrada real, lo que ocurra después. Sin horario se toma la entrada. Se suman los intervalos extra separados. Los turnos se cortan a medianoche del lunes. La comida está incluida en el total y se muestra aparte. Se omiten intervalos sin cerrar. Revisa descansos, turnos y régimen aplicable antes de determinar horas extraordinarias.</p>
 <?php if ($admin): ?><p class="hint">Empresa según el código vigente en Nóminas. Para semanas anteriores verifica la adscripción histórica.</p><?php endif; ?>
 <?php if ($warning): ?><p role="alert"><?=h($warning)?></p><?php endif; ?></section>
-<section class="card table-wrap"><table><thead><tr><th>Empleado</th><?php if ($admin): ?><th>Empresa actual</th><?php endif; ?><th>Entre marcas</th><th>Comida detectada</th><th>Sobre referencia ordinaria</th><th>Extras estimadas</th><th>Racha máxima</th><th>Revisión</th></tr></thead><tbody>
+<section class="card table-wrap"><table><thead><tr><th>Empleado</th><?php if ($admin): ?><th>Empresa actual</th><?php endif; ?><th>Tiempo trabajado</th><th>Comida detectada</th><th>Sobre referencia ordinaria</th><th>Extras estimadas</th><th>Racha máxima</th><th>Revisión</th></tr></thead><tbody>
 <?php foreach ($groups as $g): $diff=$g['total']-$limit*3600; ?>
 <tr><td><a href="index.php?<?=h(http_build_query(['desde'=>$from,'hasta'=>$to,'empleado'=>$g['pin']]))?>"><?=h($g['pin'].' · '.$g['nombre'])?></a><br><?=h($g['depto'])?></td>
 <?php if ($admin): ?><td><?=h($g['empresa'])?></td><?php endif; ?>

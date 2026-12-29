@@ -37,8 +37,8 @@ unset($_SESSION['mvResult']);
 ?>
 <!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#074d50"><link rel="manifest" href="movil.webmanifest">
-<link rel="stylesheet" href="assets/panel.css?v=1"><title><?=$tabs[$view][0]?> · Mi checador</title></head>
+<meta name="theme-color" content="#15263d"><link rel="manifest" href="movil.webmanifest">
+<link rel="stylesheet" href="assets/panel.css?v=2"><title><?=$tabs[$view][0]?> · Mi checador</title></head>
 <body><main>
 <header><div><small>TRANSPORTES VALADEZ</small>
 <h1><?=$view==='checar'?'Hola, '.mvHtml(mvFullName($user)):$tabs[$view][0]?></h1>

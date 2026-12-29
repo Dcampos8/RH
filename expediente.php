@@ -14,7 +14,7 @@ function expediente_semanal(PDO $db, DateTimeImmutable $start, array $groups, ar
             'departamento'=>$g['depto'],'empresa_actual'=>$g['empresa'],'puesto_actual'=>$g['puesto'],
             'razon_social'=>$company['razon_social']??null,
             'rfc'=>$company['rfc']??null,'registro_patronal'=>$company['registro_patronal']??null,
-            'entre_marcas'=>jornada_horas($g['total']),'comida_detectada'=>jornada_horas($g['comida']),
+            'entre_marcas'=>jornada_horas($g['bruto']),'tiempo_trabajado'=>jornada_horas($g['total']),'comida_detectada'=>jornada_horas($g['comida']),
             'extras_estimadas'=>jornada_horas($g['extra']),'racha_dias'=>$g['racha'],
             'avisos'=>$g['avisos'],'jornadas'=>[],'originales'=>[],
         ];
@@ -27,6 +27,7 @@ function expediente_semanal(PDO $db, DateTimeImmutable $start, array $groups, ar
         $stamp=static fn($date)=>$date?->format('Y-m-d H:i:s');
         $staff[$id]['jornadas'][]=[
             'fecha'=>$r['fecha'],'turno'=>$r['jornada']??$r['horario'],'estado'=>$r['estado'],
+            'inicio_conteo'=>$stamp($r['inicio_computable']??null),
             'entrada'=>$stamp($spans[0][0]??null),'salida'=>$stamp($spans[0][1]??null),
             'inicio_comida'=>$stamp($spans[1][0]??null),'fin_comida'=>$stamp($spans[1][1]??null),
             'entrada_extra'=>$stamp($spans[2][0]??null),'salida_extra'=>$stamp($spans[2][1]??null),
@@ -90,12 +91,13 @@ function expediente_pdf(array $data): string
         $add('Empresa actual · '.$e['empresa_actual'].' | Puesto · '.($e['puesto_actual']?:'Pendiente'));
         $add('Razón social · '.($e['razon_social']?:'Pendiente').' | RFC · '.($e['rfc']?:'Pendiente').' | RP · '.($e['registro_patronal']?:'Pendiente'));
         $add('Departamento · '.$e['departamento'].' | CURP · Pendiente');
-        $add('Entre marcas '.$e['entre_marcas'].' | Comida '.$e['comida_detectada'].' | Extras '.$e['extras_estimadas'].' | Racha '.$e['racha_dias'].' días');
+        $add('Trabajado '.$e['tiempo_trabajado'].' | Comida '.$e['comida_detectada'].' | Extras '.$e['extras_estimadas'].' | Racha '.$e['racha_dias'].' días');
         $add('Referencia semanal ordinaria '.$data['referencia_ordinaria_h'].' h | Extra '.$data['referencia_extra_h'].' h');
         foreach ($e['avisos'] as $notice) $add('! '.$notice);
         $add('JORNADAS  /  entrada y salida vinculadas');
         foreach ($e['jornadas'] as $j) {
             $add($j['fecha'].'  '.$j['turno'].'  '.$j['estado'].'  '.($j['entrada']??'-').' / '.($j['salida']??'-'));
+            if ($j['inicio_conteo'] && $j['entrada']!==$j['inicio_conteo']) $add('  Inicio del conteo '.$j['inicio_conteo']);
             if ($j['inicio_comida'] || $j['fin_comida']) $add('  Comida  '.($j['inicio_comida']??'-').' / '.($j['fin_comida']??'-'));
             if ($j['entrada_extra']) $add('  Extra   '.$j['entrada_extra'].' / '.($j['salida_extra']??'-'));
         }

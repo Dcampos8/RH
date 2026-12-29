@@ -59,7 +59,7 @@ try {
             require_once __DIR__ . '/staff_xlsx.php';
             $rows = [['Fecha', 'PIN', 'Empleado', 'Turno', 'Entrada', 'Sale Comer', 'Regresa Comer',
                 'Min Comida', 'Salida', 'Estatus Salida', 'Estatus Entrada', 'Minutos Retardo', 'Monto Descuento',
-                '# Checadas', 'Todas las Checadas']];
+                '# Checadas', 'Todas las Checadas', 'Inicio del conteo', 'Tiempo trabajado']];
             foreach ($report['rows'] as $row) {
                 $date = (new DateTimeImmutable($row['fecha']))->format('d/m/Y');
                 if (!empty($row['entrada_nocturna'])) {
@@ -74,7 +74,8 @@ try {
                 $rows[] = [$date, $row['pin'], $row['empleado'], $row['jornada'] ?? $row['horario'],
                     $row['entrada'], $row['salida_comida'], $row['regreso_comida'], $meal, $row['salida'],
                     mb_strtoupper($row['estado_salida'] ?? '—', 'UTF-8'), mb_strtoupper($row['estado'], 'UTF-8'),
-                    $row['minutos'] ?? '', $row['descuento'], $row['total_marcas_turno'] ?? 0, implode(' | ', $marks)];
+                    $row['minutos'] ?? '', $row['descuento'], $row['total_marcas_turno'] ?? 0, implode(' | ', $marks),
+                    $row['inicio_conteo']??'', $row['trabajado']??''];
             }
             $lateOnly = $filters['estado'] === 'retardo';
             $title = $lateOnly ? 'Retardos' : 'Checador';
@@ -145,7 +146,7 @@ fputcsv($out, [
     'Fecha', 'Empleado', 'PIN', 'Departamento', 'Horario', 'Entrada',
     'Salida comida', 'Regreso comida', 'Duración comida', 'Salida',
     'Entrada extra', 'Salida extra', 'Tiempo extra', 'Checadas',
-    'Estado', 'Min. tarde', 'Descuento', 'Detalle de checadas',
+    'Estado', 'Min. tarde', 'Descuento', 'Detalle de checadas', 'Inicio del conteo', 'Tiempo trabajado',
 ], ',', '"', '');
 
 foreach ($report['rows'] as $row) {
@@ -168,6 +169,7 @@ foreach ($report['rows'] as $row) {
         $row['minutos'] ?? '',
         number_format((float)$row['descuento'], 2, '.', ''),
         implode(' | ', $row['detalle_marcas']),
+        $row['inicio_conteo']??'', $row['trabajado']??'',
     ], ',', '"', '');
 }
 fclose($out);

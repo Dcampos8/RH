@@ -16,6 +16,25 @@ function jornada_horas(int $seconds): string
     return sprintf('%02d:%02d:%02d', intdiv($seconds,3600), intdiv($seconds%3600,60), $seconds%60);
 }
 
+function jornada_inicio(?DateTimeImmutable $entrada, ?string $hora): ?DateTimeImmutable
+{
+    if (!$entrada || !$hora) return $entrada;
+    return max($entrada, new DateTimeImmutable($entrada->format('Y-m-d').' '.$hora, $entrada->getTimezone()));
+}
+
+function jornada_tiempo(?DateTimeImmutable $inicio, ?DateTimeImmutable $salida,
+    ?DateTimeImmutable $extra, ?DateTimeImmutable $finExtra, ?DateTimeImmutable $desde=null,
+    ?DateTimeImmutable $hasta=null): ?int
+{
+    if (!$inicio || !$salida || $salida < $inicio) return null;
+    $seconds = static function ($a,$b) use ($desde,$hasta) {
+        return max(0,min($hasta??$b,$b)->getTimestamp()-max($desde??$a,$a)->getTimestamp());
+    };
+    $total=$seconds($inicio,$salida);
+    if ($extra && $finExtra && $extra >= $salida && $finExtra > $extra) $total+=$seconds($extra,$finExtra);
+    return $total;
+}
+
 function jornada_resumen(array $rows, DateTimeImmutable $start): array
 {
     $end = $start->modify('+7 days');
@@ -35,7 +54,7 @@ function jornada_resumen(array $rows, DateTimeImmutable $start): array
         if ($day < $from && (!$in || !$out || max($out,$finish) <= $start)) continue;
         $groups[$id] ??= [
             'nombre'=>$row['empleado'], 'pin'=>$row['pin'], 'depto'=>$row['departamento'],
-            'total'=>0, 'comida'=>0, 'dias'=>[], 'avisos'=>[],
+            'total'=>0,'bruto'=>0, 'comida'=>0, 'dias'=>[], 'avisos'=>[],
             'extra'=>0, 'turnos_extra'=>[], 'racha'=>0,
         ];
         $g = &$groups[$id];
@@ -47,11 +66,17 @@ function jornada_resumen(array $rows, DateTimeImmutable $start): array
             $g['avisos'][]="$day · Entrada o salida pendiente de revisar";
             continue;
         }
-        $seconds = $duration($in,$out);
+        $g['bruto']+=jornada_tiempo($in,$out,$extra,$finish,$start,$end);
+        $effective=$row['inicio_computable']??$in;
+        $seconds=jornada_tiempo($effective,$out,$extra,$finish,$start,$end);
+        if ($seconds===null) {
+            $g['avisos'][]="$day · Salida anterior al inicio del turno";
+            continue;
+        }
         $scheduled = $row['fin_programado'] ?? null;
         $after = $scheduled ? max($scheduled,$in) : $out;
         $estimate = $duration($after,$out);
-        $full = $out->getTimestamp()-$in->getTimestamp();
+        $full = jornada_tiempo($effective,$out,$extra,$finish);
         $fullExtra = max(0,$out->getTimestamp()-$after->getTimestamp());
         if (!$scheduled) $g['avisos'][]="$day · Sin fin de turno para estimar extras";
         $used = 2;
@@ -60,9 +85,7 @@ function jornada_resumen(array $rows, DateTimeImmutable $start): array
             $used += 2;
         }
         if ($extra && $finish && $extra >= $out && $finish > $extra) {
-            $seconds += $duration($extra,$finish);
             $estimate += $duration($extra,$finish);
-            $full += $finish->getTimestamp()-$extra->getTimestamp();
             $fullExtra += $finish->getTimestamp()-$extra->getTimestamp();
             $used += 2;
         }
@@ -71,7 +94,7 @@ function jornada_resumen(array $rows, DateTimeImmutable $start): array
             $g['turnos_extra'][]=$in->format('d/m').' · '.jornada_horas($estimate);
         }
         if ($day >= $from && $day >= '2026-05-01') {
-            if ($full > 12*3600) $g['avisos'][]="$day · Más de 12 h entre marcas";
+            if ($full > 12*3600) $g['avisos'][]="$day · Más de 12 h contabilizadas";
             if ($fullExtra > 4*3600) $g['avisos'][]="$day · Más de 4 h extra estimadas";
         }
         if (count($row['marcas_originales']) !== $used) $g['avisos'][]="$day · Marcas sin clasificar";

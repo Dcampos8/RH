@@ -46,8 +46,8 @@ function mvQr($station,$slot) {
 function mvHeader($title) {
     ?><!doctype html><html lang="es"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#074d50">
-    <link rel="stylesheet" href="assets/movil.css">
+    <meta name="theme-color" content="#15263d">
+    <link rel="stylesheet" href="assets/movil.css?v=6">
     <link rel="manifest" href="movil.webmanifest">
     <link rel="apple-touch-icon" href="assets/movil192.png">
     <title><?=mvHtml($title)?></title><main><small>RH · ASISTENCIA</small><h1><?=mvHtml($title)?></h1>

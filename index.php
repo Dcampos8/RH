@@ -67,14 +67,16 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reloj checador</title><style>
 :root{font:15px system-ui,Segoe UI,sans-serif;color:#17202a;background:#f3f5f8}body{margin:0}main{width:auto;max-width:none;box-sizing:border-box;margin:24px 0;padding:0 24px}h1{margin-bottom:4px}.muted,.hint{color:#637083}.card{background:#fff;border:1px solid #dce2e9;border-radius:12px;padding:18px;margin:18px 0}form{display:flex;gap:12px;align-items:end;flex-wrap:wrap}label{display:grid;gap:6px}input,select,button,a.button{font:inherit;padding:9px 12px;border:1px solid #bcc7d3;border-radius:7px;background:#fff}button,a.button{background:#173b67;color:#fff;border:0;text-decoration:none;cursor:pointer}a.button-secondary{background:#526071}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #e5e9ee;vertical-align:top}th{background:#edf2f7;white-space:nowrap}.details{min-width:360px;font-size:13px;color:#475569}.error{color:#a32323;background:#fff0f0;padding:12px;border-radius:8px}.stats{display:flex;gap:26px;flex-wrap:wrap}.hint{font-size:13px}.sync{display:inline}.sync button{background:#277341}
-</style><link rel="stylesheet" href="assets/app.css"><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
-<div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('checador'); ?><h1>Reporte de checador</h1><div class="muted">CHECADOR · SQL Server · ZKTeco F19 (192.168.10.149) · <?=h($_SESSION['app_username'])?></div>
-<nav><a href="dashboard_checador.php">Dashboard</a><a href="jornada_semanal.php">Jornada semanal</a>
+</style><link rel="stylesheet" href="assets/app.css"><link rel="stylesheet" href="assets/reporte.css"><link rel="icon" href="favicon.php?v=<?=time()?>" sizes="any"></head><body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
+<div class="brandbar"><img src="logo.php" alt="<?=h($branding['brand_name'])?>"><div class="brand-caption"><strong><?=h($branding['brand_name'])?></strong><?=h($_SESSION['app_username'] ?? '')?></div></div><?php render_module_tabs('checador'); ?><h1>Reporte de checador</h1><nav><a href="dashboard_checador.php">Dashboard</a><a href="jornada_semanal.php">Jornada semanal</a>
 <?php if (is_admin_user()): ?><a href="aclaraciones.php">Aclaraciones</a><?php endif; ?>
 <?php if (has_permission('employee_view')): ?><a href="empleados.php">Empleados</a><?php endif; ?> <?php if (has_permission('schedule_view')): ?><a href="horarios.php">Horarios</a><?php endif; ?></nav>
 <?php if ($error): ?><p class="error"><?=h($error)?></p><?php endif; ?>
-<?php if (!empty($syncMessage)): ?><p class="card">Última sincronización · <?=h($syncMessage['status'])?> · <?=h($syncMessage['finished_at'])?><br><?=h($syncMessage['result_text'])?></p><?php endif; ?>
-<section class="card"><form method="get">
+<section class="card report-controls">
+<div class="range-links">
+<?php foreach (['Hoy'=>[$today,$today],'Ayer'=>[date('Y-m-d',strtotime('yesterday')),date('Y-m-d',strtotime('yesterday'))],'Esta semana'=>[date('Y-m-d',strtotime('monday this week')),$today],'Este mes'=>[date('Y-m-01'),$today]] as $title=>[$a,$b]): ?>
+<a <?=$from===$a && $to===$b?'aria-current="true"':''?> href="?<?=h(http_build_query(['desde'=>$a,'hasta'=>$b,'empleado'=>$filterEmployee,'departamento'=>$filterDepartment,'estado'=>$filterStatus]))?>"><?=h($title)?></a>
+<?php endforeach; ?></div><form method="get" class="report-search">
   <label>Desde<input type="date" name="desde" value="<?=h($from)?>" required></label>
   <label>Hasta<input type="date" name="hasta" value="<?=h($to)?>" required></label>
   <label>Filtro / Estado
@@ -101,22 +103,21 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   <label>Empleado o PIN
     <input type="search" name="empleado" value="<?=h($filterEmployee)?>" placeholder="Nombre o número de nómina">
   </label>
-  <button>Consultar</button>
+  <div class="report-actions"><button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
   <button type="submit" formaction="export_att.php" name="modo" value="excel">Descargar Excel</button>
-  <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Originales del periodo · Todos</button>
+  <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Ver originales de todos</button></div>
 </form>
-<p class="hint">«Todos» incluye a todo el personal activo hasta hoy. «Sin checadas» muestra a quienes no tienen entrada ni salida. «Sin entrada registrada» muestra todas las filas sin hora de entrada. Sin checadas, el ausentismo se muestra al vencer la tolerancia de entrada o desde el inicio del día si no hay hora asignada. Se excluyen las salidas nocturnas y los días no laborables.</p>
-<p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></section>
-<?php if (has_permission('sync_run')): ?><section class="card"><form class="sync" method="post" action="sync.php" onsubmit="return confirm('Sincronizar checadas y usuarios entre CHECADOR y el F19. ¿Continuar?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><button>Sincronizar ahora</button></form><p class="hint">La sincronización automática se configura en Configuración. No transfiere huellas ni limpia el reloj.</p></section><?php endif; ?>
+<details class="guide"><summary>Cómo se calcula la asistencia</summary><p class="hint">El conteo inicia cuando empieza el turno o al checar si se llega después. Sin horario se toma la entrada. La comida está incluida. Los turnos sin salida quedan sin total.</p><p class="hint">«Todos» incluye a todo el personal activo hasta hoy. «Sin checadas» muestra a quienes no tienen entrada ni salida. «Sin entrada registrada» muestra todas las filas sin hora de entrada. Sin checadas, el ausentismo se muestra al vencer la tolerancia de entrada o desde el inicio del día si no hay hora asignada. Se excluyen las salidas nocturnas y los días no laborables.</p>
+<p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></details></section>
+<div class="sync-strip"><?php if (!empty($syncMessage)): ?><details><summary>Última sincronización · <?=h($syncMessage['status'])?> · <?=h($syncMessage['finished_at'])?></summary><?=h($syncMessage['result_text'])?></details><?php endif; ?>
+
+<?php if (has_permission('sync_run')): ?><form class="sync" method="post" action="sync.php" onsubmit="return confirm('Sincronizar checadas y usuarios entre CHECADOR y el F19. ¿Continuar?')"><input type="hidden" name="csrf" value="<?=h(csrf_token())?>"><button>Sincronizar ahora</button></form><?php endif; ?></div>
 <section class="card stats"><div><b><?=count($rows)?></b><br>registros empleado/día</div><div><b><?=$totalPunches?></b><br>checadas</div><div><b><?=$lateDays?></b><br>días con retardo</div><div><b><?=$totalLateMinutes?></b><br>minutos cobrables</div><div><b>$<?=number_format((float)$totalPenalty, 2)?></b><br>descuento calculado</div></section>
 <?php
 $attendanceColumns = [
-    'fecha' => 'Fecha', 'pin' => 'PIN', 'empleado' => 'Empleado', 'departamento' => 'Departamento',
-    'horario' => 'Horario', 'entrada' => 'Entrada', 'estado' => 'Estado',
-    'minutos' => 'Min. cobrables', 'descuento' => 'Descuento', 'salida_comida' => 'Salida comida',
-    'regreso_comida' => 'Regreso comida', 'comida' => 'Duración comida', 'salida' => 'Salida',
-    'entrada_extra' => 'Entrada extra', 'salida_extra' => 'Salida extra', 'tiempo_extra' => 'Tiempo extra',
+    'empleado'=>'Empleado', 'fecha'=>'Fecha', 'jornada'=>'Turno', 'entrada'=>'Entrada',
+    'inicio_conteo'=>'Cuenta desde', 'salida'=>'Salida', 'trabajado'=>'Trabajado', 'estado'=>'Estado', 'detalle'=>'Detalle'
 ];
 ?>
 <section class="card attendance-results">
@@ -127,7 +128,7 @@ $attendanceColumns = [
 <?php endforeach; ?>
 </tr></thead>
 <tbody role="rowgroup">
-<?php foreach ($rows as $row): ?>
+<?php foreach ($rows as $i=>$row): ?>
 <tr role="row">
 <?php foreach ($attendanceColumns as $key => $label): ?>
 <td role="cell" class="attendance-<?=h($key)?>">
@@ -135,8 +136,20 @@ $attendanceColumns = [
 <?php if ($key === 'estado'): ?>
 <span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
 <?php elseif ($key === 'empleado'): ?>
-<?=h($row[$key])?>
-<?php if (!empty($row['inactivo'])): ?><span class="badge badge-muted">Inactivo actualmente</span><?php endif; ?>
+<strong><?=h($row['empleado'])?></strong><small><?=h($row['pin'].' · '.$row['departamento'])?></small>
+<?php if (!empty($row['inactivo'])): ?><span class="badge badge-muted">Inactivo</span><?php endif; ?>
+<?php if (array_filter(array_column($row['ubicaciones']??[],'fuera'))): ?><small class="outside">Fuera de rango</small><?php endif; ?>
+<?php elseif ($key==='detalle'): ?>
+<button type="button" aria-expanded="false" aria-controls="row-<?=$i?>" onclick="const d=document.getElementById(this.getAttribute('aria-controls'));d.hidden=!d.hidden;this.setAttribute('aria-expanded',String(!d.hidden));this.textContent=d.hidden?'Ver +':'Cerrar'">Ver +</button>
+<?php elseif ($key==='jornada'): ?><?=h($row['jornada']??$row['horario'])?>
+<?php elseif ($key==='fecha'): ?><?=h(date('d/m/Y',strtotime($row['fecha'])))?>
+<?php else: ?><?=h($row[$key]??'—')?><?php endif; ?>
+</td><?php endforeach; ?></tr>
+<tr class="report-more" id="row-<?=$i?>" hidden><td colspan="<?=count($attendanceColumns)?>">
+<div class="facts">
+<?php foreach (['salida_comida'=>'Sale a comer','regreso_comida'=>'Regreso','comida'=>'Comida','entrada_extra'=>'Entrada extra','salida_extra'=>'Salida extra','tiempo_extra'=>'Tiempo extra','minutos'=>'Min. cobrables','descuento'=>'Descuento','estado_salida'=>'Estado de salida'] as $field=>$title): ?>
+<div><?=h($title)?><b><?=h($field==='descuento'?'$'.number_format((float)$row[$field],2):($row[$field]??'—'))?></b></div>
+<?php endforeach; ?></div>
 <?php if (!empty($row['ubicaciones'])): ?>
 <?php $outside=count(array_filter(array_column($row['ubicaciones'],'fuera'))); ?>
 <details><summary><span class="badge <?=$outside?'badge-late':'badge-ok'?>"><?=$outside?'Fuera de rango ('.$outside.')':'Dentro de rango'?></span> Ver ubicación (<?=count($row['ubicaciones'])?>)</summary>
@@ -154,13 +167,8 @@ $attendanceColumns = [
 <dl><?php foreach ($row['diagnostico'] as $label => $value): ?><dt><?=h($label)?></dt><dd><?=h($value)?></dd><?php endforeach; ?></dl>
 <ul><?php foreach ($row['marcas_originales'] as $mark): ?><li><?=h($mark)?></li><?php endforeach; ?></ul>
 </details>
-<?php elseif ($key === 'descuento'): ?>
-$<?=number_format((float)$row[$key], 2)?>
-<?php else: ?>
-<?=h($row[$key] ?? '—')?>
-<?php endif; ?>
-</td>
+</td></tr>
 <?php endforeach; ?>
-</tr>
-<?php endforeach; ?>
-</tbody></table></section></main></body></html>
+</tbody></table>
+<?php if (!$rows && !$error): ?><p>Sin resultados. Prueba otro periodo o limpia los filtros.</p><?php endif; ?>
+</section></main></body></html>

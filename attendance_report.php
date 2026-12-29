@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/attendance_helpers.php';
+require_once __DIR__ . '/jornada_calculo.php';
 
 function attendance_location(array $p): array
 {
@@ -224,7 +225,12 @@ SQL;
         $visiblePunches = $entryOutsideRange
             ? array_filter($punches, static fn(array $punch): bool => $punch['fecha'] >= $from)
             : $punches;
+        $effective=jornada_inicio($exitOnly ? null : $firstAt,$scheduledStart);
+        $worked=jornada_tiempo($effective,$exitAt,$overtimeEntry,$overtimeExit);
         $allRows[] = [
+            'inicio_computable'=>$effective,
+            'inicio_conteo'=>$effective?->format('H:i:s')??'—',
+            'trabajado'=>$worked===null?'—':jornada_horas($worked),
             'employee_id' => $first['emp_id'],
             'fin_programado' => $exitAt ? $expectedEnd : null,
             'intervalos' => [
@@ -234,6 +240,7 @@ SQL;
             ],
             'diagnostico' => [
                 'Entrada vinculada' => $exitOnly ? '—' : $firstAt->format('Y-m-d H:i:s'),
+                'Inicio del conteo' => $effective?->format('Y-m-d H:i:s')??'—',
                 'Salida vinculada' => $exitAt?->format('Y-m-d H:i:s') ?? '—',
                 'Inicio programado' => $first['hora_inicio'] ?? '—',
                 'Fin programado' => $first['hora_fin'] ?? '—',

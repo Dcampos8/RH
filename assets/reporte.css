@@ -1,0 +1,52 @@
+.portal-page .report-controls{margin:12px 0;padding:16px 20px}
+.range-links,.report-actions,.sync-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.range-links a{background:#edf3fa;color:#234162;text-decoration:none;border-radius:20px;padding:7px 15px;font-weight:600;font-size:13px}
+.range-links a:is(:hover,[aria-current]){background:#1e3b5d;color:white}
+.report-search{display:grid;grid-template-columns:1fr 1fr 1.2fr 1.35fr 1.5fr;margin:14px 0}
+.report-search :is(label,input,select){width:100%;min-width:0}
+.report-search label{font-size:13px;font-weight:600}
+.report-search input,.report-search select{font-size:14px;font-weight:400}
+.report-actions{grid-column:1/-1}
+.report-actions [value=excel]{margin-left:auto}
+.guide,.sync-strip{font-size:13px;color:var(--muted)}
+.sync-strip{justify-content:space-between;padding:0 4px}
+.sync-strip details{flex:1;min-width:210px;overflow-wrap:anywhere}
+.sync-strip form{margin:0}
+summary{cursor:pointer;color:#26476c;font-weight:600}
+.portal-page .stats{grid-template-columns:repeat(5,minmax(0,1fr));margin:12px 0;background:none;border:none;box-shadow:none;padding:0}
+.stats>div{min-height:auto;padding:12px 16px;font-size:13px}
+.stats b{font-size:clamp(17px,1.55vw,25px);color:#15263d;overflow-wrap:anywhere}
+.portal-page .attendance-results{margin:0;padding:10px}
+.attendance-table tr[hidden]{display:none}
+.attendance-table td,.attendance-table th{vertical-align:middle;padding:12px 8px}
+.attendance-table .attendance-empleado{width:22%}
+.attendance-table .attendance-estado{width:12%}
+.attendance-table small{display:block;color:var(--muted);margin-top:3px}
+.attendance-table .outside{color:#aa301f;font-weight:700}
+.attendance-table .attendance-trabajado{font-weight:750;color:#106754}
+.attendance-table .attendance-inicio_conteo{color:#375d8b}
+.attendance-table tr:has([aria-expanded=true]){background:#ebf3fd}
+.portal-page .attendance-table .attendance-detalle button[aria-controls]{--action-bg:#eaf0f8;--action-hover:#d4e3f4;--action-text:#1b395d;min-height:34px;padding:6px 12px}
+.report-more td{grid-column:1/-1}
+.report-more details{margin:10px}
+.report-more dl,.facts{display:grid;gap:10px;padding:12px}
+.facts{grid-template-columns:repeat(auto-fit,minmax(95px,1fr));color:var(--muted)}
+.facts b{display:block;color:var(--ink)}
+.report-more dl{grid-template-columns:max-content 1fr}
+.report-more dd{margin:0}
+@media(max-width:1279px){
+ .report-search{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .attendance-table tbody .attendance-empleado{grid-column:span 2}
+ .attendance-table tbody tr.report-more{margin:0}
+}
+@media(max-width:850px){
+ .report-search,.portal-page .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .report-actions [value=excel]{margin:0}
+ .report-search label:last-of-type,.stats>div:last-child{grid-column:1/-1}
+ .attendance-table tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .report-more dl{grid-template-columns:1fr}
+}
+@media(max-width:440px){
+ .report-search{grid-template-columns:1fr}
+ .report-actions>*{width:100%;justify-content:center}
+}
