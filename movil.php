@@ -36,7 +36,13 @@ function mvPunch($emp,$site,$mode) {
         array_unshift($params,mvQuery('SELECT ISNULL(MAX(id),0)+1 FROM dbo.att_punches WITH (TABLOCKX,HOLDLOCK)')->fetchColumn());
     }
     $marks=implode(',',array_fill(0,count($params),'?'));
-    $id=mvQuery("INSERT dbo.att_punches ($fields) OUTPUT INSERTED.id VALUES ($marks)",$params)->fetchColumn();
+    $result=mvQuery("DECLARE @ids TABLE (id bigint);
+        INSERT dbo.att_punches ($fields) OUTPUT INSERTED.id INTO @ids VALUES ($marks);
+        SELECT id FROM @ids",$params);
+    while (!$result->columnCount() && $result->nextRowset()) {}
+    $id=$result->fetchColumn();
+    $result->closeCursor();
+    mvCheck($id!==false,'No se obtuvo el folio de la checada.');
     mvQuery('INSERT dbo.rh_evidence(punch,site,modo,movimiento,lat,lon,foto,distance_m,radius_m,accuracy_m) VALUES(?,?,?,?,?,?,?,?,?,?)',
         [$id,$site['id'],$mode,$move,$lat,$lon,$photo,$distance,$site['radio'],$accuracy]);
     db()->commit();

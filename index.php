@@ -33,6 +33,7 @@ try {
         'empleado' => $filterEmployee,
         'departamento' => $filterDepartment,
         'locations' => true,
+        'include_inactive_marks' => true,
     ]);
     $rows = $report['rows'];
     $graceMinutes = $report['grace_minutes'];
@@ -101,6 +102,7 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   <button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
   <button type="submit" formaction="export_att.php" name="modo" value="excel">Descargar Excel</button>
+  <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Originales del periodo · Todos</button>
 </form>
 <p class="hint">«Todos» incluye a todo el personal activo hasta hoy. «Sin checadas» muestra a quienes no tienen entrada ni salida. «Sin entrada registrada» muestra todas las filas sin hora de entrada. Sin checadas, el ausentismo se muestra al vencer la tolerancia de entrada o desde el inicio del día si no hay hora asignada. Se excluyen las salidas nocturnas y los días no laborables.</p>
 <p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></section>
@@ -132,6 +134,7 @@ $attendanceColumns = [
 <span class="badge <?=($row['estado'] === 'Retardo' ? 'badge-late' : ($row['estado'] === 'A tiempo' ? 'badge-ok' : 'badge-muted'))?>"><?=h($row['estado'])?></span>
 <?php elseif ($key === 'empleado'): ?>
 <?=h($row[$key])?>
+<?php if (!empty($row['inactivo'])): ?><span class="badge badge-muted">Inactivo actualmente</span><?php endif; ?>
 <?php if (!empty($row['ubicaciones'])): ?>
 <?php $outside=count(array_filter(array_column($row['ubicaciones'],'fuera'))); ?>
 <details><summary><span class="badge <?=$outside?'badge-late':'badge-ok'?>"><?=$outside?'Fuera de rango ('.$outside.')':'Dentro de rango'?></span> Ver ubicación (<?=count($row['ubicaciones'])?>)</summary>

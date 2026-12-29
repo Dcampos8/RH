@@ -8,6 +8,7 @@ $today = (new DateTimeImmutable('today'))->format('Y-m-d');
 $from = (string)($_GET['desde'] ?? $today);
 $to = (string)($_GET['hasta'] ?? $today);
 $filters = [
+    'include_inactive_marks' => true,
     'estado' => (string)($_GET['estado'] ?? 'todos'),
     'empleado' => (string)($_GET['empleado'] ?? ''),
     'departamento' => (string)($_GET['departamento'] ?? ''),
@@ -28,7 +29,17 @@ try {
         if (!$start || !$end || $start->format('Y-m-d') !== $from || $end->format('Y-m-d') !== $to || $end < $start) {
             throw new InvalidArgumentException('Selecciona un rango de fechas válido.');
         }
-        $marks = db()->prepare('SELECT p.id, CONVERT(varchar(30), p.punch_time, 121) AS marca,
+        $archive = (bool)db()->query("SELECT OBJECT_ID('dbo.rh_punch_history','U')")->fetchColumn();
+        if ($archive) {
+            array_push($headings, 'Datos del empleado', 'Archivada en UTC');
+            $marks = db()->prepare("SELECT id,CONVERT(varchar(33),punch_time,126),
+                emp_pin,emp_firstname,emp_lastname,dept_name,punch_type,workstate,workcode,
+                terminal_id,terminal_name,CASE WHEN imported=1 THEN N'Carga inicial' ELSE N'Al registrar en SQL' END,
+                CONVERT(varchar(33),archived_utc,126)
+                FROM dbo.rh_punch_history WHERE punch_time >= ? AND punch_time < ?
+                ORDER BY punch_time,id");
+        } else {
+            $marks = db()->prepare('SELECT p.id, CONVERT(varchar(30), p.punch_time, 121) AS marca,
             e.emp_pin, e.emp_firstname, e.emp_lastname, d.dept_name, p.punch_type, p.workstate, p.workcode,
             p.terminal_id, t.terminal_name
             FROM dbo.att_punches p
@@ -37,6 +48,7 @@ try {
             LEFT JOIN dbo.att_terminal t ON t.id = p.terminal_id
             WHERE p.punch_time >= ? AND p.punch_time < ?
             ORDER BY p.punch_time, p.id');
+        }
         $marks->execute([$from, $end->modify('+1 day')->format('Y-m-d')]);
     } else {
         if ($mode === 'retardos') {
@@ -87,6 +99,7 @@ if ($mode === 'ver') {
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <?php render_module_tabs('checador'); ?>
 <h1>Checadas originales</h1><p><?=h($from)?> al <?=h($to)?></p>
+<p><?= $archive ? 'La carga inicial usa los datos del empleado disponibles al instalar el historial. Las marcas posteriores conservan los datos al ingresar en SQL.' : 'Historial protegido pendiente de instalación. Se muestran las marcas operativas con los datos actuales del empleado.' ?></p>
 <p><a href="index.php?<?=h(http_build_query($query))?>">Volver al reporte</a>
 <a class="button" href="export_att.php?<?=h(http_build_query($query + ['modo' => 'marcas']))?>">Descargar todas las checadas</a></p>
 <section class="card table-wrap"><table><thead><tr><?php foreach ($headings as $heading): ?><th><?=h($heading)?></th><?php endforeach; ?></tr></thead><tbody>
