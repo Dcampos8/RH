@@ -226,6 +226,7 @@ SQL;
             : $punches;
         $allRows[] = [
             'employee_id' => $first['emp_id'],
+            'fin_programado' => $exitAt ? $expectedEnd : null,
             'intervalos' => [
                 [$exitOnly ? null : $firstAt, $exitAt],
                 [$mealOut, $mealBack],

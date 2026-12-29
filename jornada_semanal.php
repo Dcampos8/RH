@@ -28,7 +28,7 @@ $onlyAlerts=isset($_GET['alertas']);
 $groups=$companies=[];
 $error=$warning='';
 try {
-    $report=build_attendance_report(db(),$from,$to,['empleado'=>$query,'include_inactive_marks'=>true]);
+    $report=build_attendance_report(db(),$start->modify('-6 days')->format('Y-m-d'),$to,['empleado'=>$query,'include_inactive_marks'=>true]);
     $groups=jornada_resumen($report['rows'],$start);
 } catch (Throwable $e) {
     error_log('[Jornada semanal] '.$e->getCode());
@@ -82,18 +82,22 @@ foreach ($groups as $id=>$g) {
 <button>Consultar</button><a class="button button-secondary" href="jornada_semanal.php">Esta semana</a></form>
 <?php if ($error): ?><p role="alert"><?=h($error)?></p><?php else: ?>
 <section class="card"><h2><?=$start->format('d/m/Y')?> al <?=$end->format('d/m/Y')?> <?=date('Y-m-d')<=$to?'· Periodo sin cerrar':''?></h2>
-<p><strong><?=$limit?> h de referencia</strong> · <?=count($groups)?> empleados · <?=$exceeded?> sobre la referencia · <?=$review?> con marcas por revisar</p>
+<p><strong><?=$limit?> h de referencia ordinaria · <?=jornada_limite_extra((int)$start->format('Y'))?> h de referencia extra</strong> · <?=count($groups)?> empleados · <?=$exceeded?> sobre la referencia ordinaria · <?=$review?> con pendientes</p>
+<p class="hint">Las extras estimadas incluyen tiempo posterior al fin programado e intervalos extra separados. En semanas de transición se usa la menor referencia de cada tipo. Abre los tiempos para ver las fechas de entrada.</p>
+<p class="hint">La racha cuenta días consecutivos con turnos completos según la fecha de entrada, incluyendo hasta seis días previos. Desde el séptimo día revisa el descanso. Una marca faltante puede interrumpir el conteo. Estos avisos no autorizan pagos.</p>
 <?php if ($previousLimit!==$limit): ?><p>Semana de transición de <?=$previousLimit?> a <?=$limit?> horas. Se usa la referencia menor como aviso preventivo. Revisa ambos periodos.</p><?php endif; ?>
 <p class="hint">Se suman pares de entrada y salida, incluidos intervalos extra separados. Los turnos se cortan a medianoche del lunes. La comida está incluida en el total y se muestra aparte. Se omiten intervalos sin cerrar. Revisa descansos, turnos y régimen aplicable antes de determinar horas extraordinarias.</p>
 <?php if ($admin): ?><p class="hint">Empresa según el código vigente en Nóminas. Para semanas anteriores verifica la adscripción histórica.</p><?php endif; ?>
 <?php if ($warning): ?><p role="alert"><?=h($warning)?></p><?php endif; ?></section>
-<section class="card table-wrap"><table><thead><tr><th>Empleado</th><?php if ($admin): ?><th>Empresa actual</th><?php endif; ?><th>Entre marcas</th><th>Comida detectada</th><th>Sobre referencia</th><th>Revisión</th></tr></thead><tbody>
+<section class="card table-wrap"><table><thead><tr><th>Empleado</th><?php if ($admin): ?><th>Empresa actual</th><?php endif; ?><th>Entre marcas</th><th>Comida detectada</th><th>Sobre referencia ordinaria</th><th>Extras estimadas</th><th>Racha máxima</th><th>Revisión</th></tr></thead><tbody>
 <?php foreach ($groups as $g): $diff=$g['total']-$limit*3600; ?>
 <tr><td><a href="index.php?<?=h(http_build_query(['desde'=>$from,'hasta'=>$to,'empleado'=>$g['pin']]))?>"><?=h($g['pin'].' · '.$g['nombre'])?></a><br><?=h($g['depto'])?></td>
 <?php if ($admin): ?><td><?=h($g['empresa'])?></td><?php endif; ?>
 <td><details><summary><?=jornada_horas($g['total'])?></summary><?=h(implode(' / ',$g['dias']) ?: 'Sin intervalos completos')?></details></td>
 <td><?=$g['comida']?jornada_horas($g['comida']):'—'?></td>
 <td><?php if ($diff>0): ?><span class="badge badge-late">+<?=jornada_horas($diff)?></span><?php else: ?>—<?php endif; ?></td>
-<td><?php if ($g['avisos']): ?><details><summary><?=count($g['avisos'])?> pendientes</summary><?=h(implode(' / ',$g['avisos']))?></details><?php else: ?>—<?php endif; ?></td></tr>
+<td><?php if ($g['extra']): ?><details><summary><?=jornada_horas($g['extra'])?></summary><?=h(implode(' / ',$g['turnos_extra']))?></details><?php else: ?>—<?php endif; ?></td>
+<td><span class="badge <?=$g['racha']>=7?'badge-late':'badge-muted'?>"><?=$g['racha']?> días</span></td>
+<td><?php if ($g['avisos']): ?><details><summary class="badge badge-late"><?=count($g['avisos'])?> pendientes</summary><ul><?php foreach ($g['avisos'] as $notice): ?><li><?=h($notice)?></li><?php endforeach; ?></ul></details><?php else: ?>—<?php endif; ?></td></tr>
 <?php endforeach; ?></tbody></table><?php if (!$groups): ?><p>Sin resultados para estos filtros.</p><?php endif; ?></section>
 <?php endif; ?></main></body></html>
