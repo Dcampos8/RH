@@ -37,6 +37,7 @@ function portal_modules(): array
 function render_module_tabs(string $activeModule): void
 {
     ?>
+    <link rel="stylesheet" href="assets/menu.css?v=<?=filemtime(__DIR__.'/assets/menu.css')?>">
     <nav class="portal-nav" aria-label="Módulos principales">
         <div class="portal-nav-title"><span>Módulos</span>
             <button type="button" class="nav-toggle" hidden aria-expanded="true" aria-label="Retraer menú">
@@ -55,7 +56,7 @@ function render_module_tabs(string $activeModule): void
             <button type="submit" title="Cerrar sesión" aria-label="Cerrar sesión"><?=portal_icon('logout')?> <span>Cerrar sesión</span></button>
         </form>
     </nav>
-    <script src="assets/menu.js?v=1"></script>
+    <script src="assets/menu.js?v=<?=filemtime(__DIR__.'/assets/menu.js')?>"></script>
     <?php
 }
 
