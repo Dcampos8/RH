@@ -32,8 +32,9 @@ function nominas_diagnostico(PDOException $error): string
     return 'SQLSTATE '.$state.(is_numeric($native) ? ' · ODBC '.$native : '').' · '.$detail;
 }
 
-function nominas_catalogo(int $empresa, array $config): array
+function nominas_conexion(int $empresa, array $config): PDO
 {
+    if (!isset(NOMINAS_EMPRESAS[$empresa])) throw new InvalidArgumentException('Empresa inválida.');
     $database = NOMINAS_EMPRESAS[$empresa][1];
     $server = $config['nominas_server'] ?? '192.168.10.37\\SQLEXPRESS';
     $user = getenv('NOMINAS_SQL_USER') ?: ($config['nominas_user'] ?? '');
@@ -44,10 +45,15 @@ function nominas_catalogo(int $empresa, array $config): array
     if (!extension_loaded('pdo_sqlsrv')) throw new InvalidArgumentException('Falta PDO_SQLSRV.');
     $trust = ($config['nominas_trust_certificate'] ?? false) === true ? '1' : '0';
     $dsn = "sqlsrv:Server=$server;Database=$database;Encrypt=1;TrustServerCertificate=$trust;LoginTimeout=6";
-    $pdo = new PDO($dsn,$user,$password,[
+    return new PDO($dsn,$user,$password,[
         PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
         PDO::SQLSRV_ATTR_ENCODING=>PDO::SQLSRV_ENCODING_UTF8,
     ]);
+}
+
+function nominas_catalogo(int $empresa, array $config): array
+{
+    $pdo = nominas_conexion($empresa, $config);
     $sql = "SELECT e.codigoempleado AS codigo,e.nombre,e.apellidopaterno,e.apellidomaterno,
         e.estadoempleado AS estado, d.descripcion AS departamento, p.descripcion AS puesto,
         t.nombretipoperiodo AS periodo,t.diasdelperiodo AS dias
