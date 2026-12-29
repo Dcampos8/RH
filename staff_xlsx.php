@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Sends one workbook with a worksheet for each named table. */
-function download_staff_xlsx(string $filename, array $tables, bool $attendanceFormat = false, ?string $firstSheetTitle = null): never
+function download_staff_xlsx(string $filename, array $tables, bool $attendanceFormat = false, ?string $firstSheetTitle = null, bool $incidents = false): never
 {
     if (!class_exists(ZipArchive::class) || !class_exists(DOMDocument::class)) {
         throw new RuntimeException('La descarga requiere las extensiones zip y dom en PHP.');
@@ -57,7 +57,8 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
             $worksheet = $xml->appendChild($xml->createElementNS($ns, 'worksheet'));
             $cols = $worksheet->appendChild($xml->createElementNS($ns, 'cols'));
             $labels = $rows[0];
-            $attendanceWidths = [31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58, 21, 22];
+            $attendanceWidths = $incidents ? [15, 13, 10, 44, 21, 26, 13, 23]
+                : [31, 9, 38, 17, 13, 14, 16, 14, 13, 21, 19, 17, 19, 13, 58, 21, 22];
             foreach ($labels as $column => $label) {
                 $col = $cols->appendChild($xml->createElementNS($ns, 'col'));
                 $col->setAttribute('min', (string)($column + 1));
@@ -66,7 +67,7 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
                 $col->setAttribute('customWidth', '1');
             }
             $data = $worksheet->appendChild($xml->createElementNS($ns, 'sheetData'));
-            $hasTitle = $index === 1 && $firstSheetTitle !== null;
+            $hasTitle = ($index === 1 || $incidents) && $firstSheetTitle !== null;
             if ($hasTitle) {
                 array_unshift($rows, [$firstSheetTitle]);
             }
@@ -76,7 +77,7 @@ function download_staff_xlsx(string $filename, array $tables, bool $attendanceFo
                     $cell = $line->appendChild($xml->createElementNS($ns, 'c'));
                     if ($attendanceFormat || $firstSheetTitle !== null) {
                         $header = $rowIndex <= (int)$hasTitle;
-                        $money = ($attendanceFormat && $column === 12) || str_ends_with((string)($labels[$column] ?? ''), ' MXN');
+                        $money = ($attendanceFormat && $column === ($incidents ? 7 : 12)) || str_ends_with((string)($labels[$column] ?? ''), ' MXN');
                         $cell->setAttribute('s', $header ? '1' : ($money ? '3' : '2'));
                     }
                     if (is_int($value) || is_float($value)) {

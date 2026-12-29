@@ -105,8 +105,10 @@ $totalLateMinutes = array_sum(array_map(static fn($row) => (int)($row['minutos']
   </label>
   <div class="report-actions"><button>Consultar</button>
   <a class="button button-secondary" href="index.php?desde=<?=h($today)?>&amp;hasta=<?=h($today)?>">Limpiar</a>
-  <button type="submit" formaction="export_att.php" name="modo" value="excel">Descargar Excel</button>
+  <button type="submit" formaction="export_att.php" name="modo" value="excel">Reporte general · Excel</button>
+  <button type="submit" formaction="export_att.php" name="modo" value="incidencias">Incidencias · Excel</button>
   <button type="submit" class="button-secondary" formaction="export_att.php" name="modo" value="ver">Originales de personal activo</button></div>
+  <small class="hint report-actions">Ambos Excel respetan los filtros. Incidencias muestra una hoja por día con fecha, hora de entrada, PIN, empleado, jornada, estatus, minutos de retardo y descuento.</small>
 </form>
 <details class="guide"><summary>Cómo se calcula la asistencia</summary><p class="hint">El conteo inicia cuando empieza el turno o al checar si se llega después. Sin horario se toma la entrada. La comida está incluida. Los turnos sin salida quedan sin total.</p><p class="hint">«Todos» incluye a todo el personal activo hasta hoy. «Sin checadas» muestra a quienes no tienen entrada ni salida. «Sin entrada registrada» muestra todas las filas sin hora de entrada. Sin checadas, el ausentismo se muestra al vencer la tolerancia de entrada o desde el inicio del día si no hay hora asignada. Se excluyen las salidas nocturnas y los días no laborables.</p>
 <p class="hint">Tolerancia de entrada de <?=h($graceMinutes)?> minutos. Cada minuto completo que exceda la tolerancia se calcula a $3 MXN. La salida es la checada más cercana al fin del turno asignado. La comida se identifica con sus dos marcas intermedias cuando hay al menos cuatro checadas en el día.</p></details></section>

@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 // Los avisos de PHP deben ir al registro del servidor, nunca al binario XLSX.
-if (in_array($_GET['modo'] ?? '', ['excel', 'retardos'], true)) {
+$isExcel = in_array($_GET['modo'] ?? '', ['excel', 'retardos', 'incidencias'], true);
+if ($isExcel) {
     ini_set('display_errors', '0');
     ini_set('log_errors', '1');
 }
@@ -59,8 +60,25 @@ try {
             $filters['estado'] = 'retardo';
         }
         $report = build_attendance_report(db(), $from, $to, $filters);
-        if (in_array($mode, ['excel', 'retardos'], true)) {
+        if ($isExcel) {
             require_once __DIR__ . '/staff_xlsx.php';
+            if ($mode === 'incidencias') {
+                $columns = ['Fecha', 'Hora', 'PIN', 'Empleado', 'Jornada', 'Estatus', 'Minutos', 'Descuento ($3/min)'];
+                $days = [];
+                foreach ($report['rows'] as $row) {
+                    $date = new DateTimeImmutable($row['fecha']);
+                    $sheet = $date->format('d_m_Y');
+                    $days[$sheet] ??= [$columns];
+                    $days[$sheet][] = [
+                        $date->format('d/m/Y'), $row['entrada'], (string)$row['pin'], $row['empleado'],
+                        $row['jornada'] ?? $row['horario'], mb_strtoupper($row['estado'], 'UTF-8'),
+                        $row['minutos'] ?? '', $row['descuento'],
+                    ];
+                }
+                $heading = $filters['estado'] === 'retardo' ? 'RETARDOS' : 'INCIDENCIAS';
+                download_staff_xlsx("incidencias_{$from}_a_{$to}.xlsx", $days ?: ['Sin resultados' => [$columns]],
+                    true, $heading, true);
+            }
             $rows = [['Fecha', 'PIN', 'Empleado', 'Turno', 'Entrada', 'Sale Comer', 'Regresa Comer',
                 'Min Comida', 'Salida', 'Estatus Salida', 'Estatus Entrada', 'Minutos Retardo', 'Monto Descuento',
                 '# Checadas', 'Todas las Checadas', 'Inicio del conteo', 'Tiempo trabajado']];
@@ -81,9 +99,9 @@ try {
                     $row['minutos'] ?? '', $row['descuento'], $row['total_marcas_turno'] ?? 0, implode(' | ', $marks),
                     $row['inicio_conteo']??'', $row['trabajado']??''];
             }
-            $lateOnly = $filters['estado'] === 'retardo';
-            $title = $lateOnly ? 'Retardos' : 'Checador';
-            download_staff_xlsx(strtolower($title) . "_{$from}_a_{$to}.xlsx", [$title => $rows], true);
+            $title = $mode === 'retardos' ? 'Retardos' : 'Reporte general';
+            $prefix = $mode === 'retardos' ? 'retardos' : 'reporte_general';
+            download_staff_xlsx("{$prefix}_{$from}_a_{$to}.xlsx", [$title => $rows], true);
         }
     }
 } catch (Throwable $exception) {
