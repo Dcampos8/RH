@@ -1,0 +1,99 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/auth.php';
+require_permission('report_view');
+require_once __DIR__.'/branding.php';
+require_once __DIR__.'/module_tabs.php';
+require_once __DIR__.'/attendance_report.php';
+require_once __DIR__.'/contpaqi.php';
+require_once __DIR__.'/jornada_calculo.php';
+
+$branding=branding_settings();
+$date=(string)($_GET['fecha'] ?? date('Y-m-d'));
+$selected=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+if (!$selected || $selected->format('Y-m-d')!==$date || $date<'2026-01-01' || $date>'9998-12-31') {
+    http_response_code(400);
+    exit('Selecciona una fecha válida desde 2026.');
+}
+$start=$selected->modify('monday this week');
+$end=$start->modify('+6 days');
+$from=$start->format('Y-m-d');
+$to=$end->format('Y-m-d');
+$limit=jornada_limite((int)$end->format('Y'));
+$previousLimit=jornada_limite((int)$start->format('Y'));
+$query=trim((string)($_GET['empleado']??''));
+$admin=is_admin_user();
+$company=$admin ? (string)($_GET['empresa']??'') : '';
+$onlyAlerts=isset($_GET['alertas']);
+$groups=$companies=[];
+$error=$warning='';
+try {
+    $report=build_attendance_report(db(),$from,$to,['empleado'=>$query,'include_inactive_marks'=>true]);
+    $groups=jornada_resumen($report['rows'],$start);
+} catch (Throwable $e) {
+    error_log('[Jornada semanal] '.$e->getCode());
+    $error='No se pudo consultar CHECADOR.';
+}
+if ($admin && !$error) {
+    try {
+        foreach (NOMINAS_EMPRESAS as $id=>[$name]) {
+            $catalog=nominas_catalogo($id,portal_database_config());
+            if (!$catalog) throw new RuntimeException();
+            foreach ($catalog as $item) {
+                $key=nominas_numero($item['codigo']);
+                if ($key && in_array($item['estado'],['A','R'],true)) $companies[$key][]=$id;
+            }
+        }
+    } catch (Throwable $e) {
+        $companies=[];
+        $company='';
+        $warning='Nóminas no disponible. Se muestra todo el Checador sin asignar empresas.';
+    }
+}
+$exceeded=$review=0;
+foreach ($groups as $id=>$g) {
+    $matches=$companies[nominas_numero($g['pin'])]??[];
+    $code=count($matches)===1 ? $matches[0] : 0;
+    $over=$g['total']>$limit*3600;
+    if (($company!=='' && (string)$code!==$company) || ($onlyAlerts && !$over && !$g['avisos'])) {
+        unset($groups[$id]);
+        continue;
+    }
+    $groups[$id]['empresa']=NOMINAS_EMPRESAS[$code][0]??'Sin confirmar';
+    $exceeded+=(int)$over;
+    $review+=(int)(bool)$g['avisos'];
+}
+?>
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jornada semanal</title><link rel="stylesheet" href="assets/app.css"></head>
+<body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>"><main>
+<?php render_module_tabs('checador'); ?>
+<h1>Jornada semanal</h1>
+<nav><a href="index.php?desde=<?=$from?>&amp;hasta=<?=$to?>">Reporte diario</a></nav>
+<form class="filters" method="get">
+<label>Fecha de la semana<input type="date" name="fecha" required min="2026-01-01" value="<?=h($date)?>"></label>
+<label>Empleado o PIN<input name="empleado" value="<?=h($query)?>"></label>
+<?php if ($admin): ?><label>Empresa actual<select name="empresa"><option value="">Todas</option>
+<?php foreach (NOMINAS_EMPRESAS+[0=>['Sin confirmar']] as $id=>[$name]): ?>
+<option value="<?=$id?>" <?=$company===(string)$id?'selected':''?>><?=h($name)?></option>
+<?php endforeach; ?></select></label><?php endif; ?>
+<label><input type="checkbox" name="alertas" <?=$onlyAlerts?'checked':''?>> Solo alertas</label>
+<button>Consultar</button><a class="button button-secondary" href="jornada_semanal.php">Esta semana</a></form>
+<?php if ($error): ?><p role="alert"><?=h($error)?></p><?php else: ?>
+<section class="card"><h2><?=$start->format('d/m/Y')?> al <?=$end->format('d/m/Y')?> <?=date('Y-m-d')<=$to?'· Periodo sin cerrar':''?></h2>
+<p><strong><?=$limit?> h de referencia</strong> · <?=count($groups)?> empleados · <?=$exceeded?> sobre la referencia · <?=$review?> con marcas por revisar</p>
+<?php if ($previousLimit!==$limit): ?><p>Semana de transición de <?=$previousLimit?> a <?=$limit?> horas. Se usa la referencia menor como aviso preventivo. Revisa ambos periodos.</p><?php endif; ?>
+<p class="hint">Se suman pares de entrada y salida, incluidos intervalos extra separados. Los turnos se cortan a medianoche del lunes. La comida está incluida en el total y se muestra aparte. Se omiten intervalos sin cerrar. Revisa descansos, turnos y régimen aplicable antes de determinar horas extraordinarias.</p>
+<?php if ($admin): ?><p class="hint">Empresa según el código vigente en Nóminas. Para semanas anteriores verifica la adscripción histórica.</p><?php endif; ?>
+<?php if ($warning): ?><p role="alert"><?=h($warning)?></p><?php endif; ?></section>
+<section class="card table-wrap"><table><thead><tr><th>Empleado</th><?php if ($admin): ?><th>Empresa actual</th><?php endif; ?><th>Entre marcas</th><th>Comida detectada</th><th>Sobre referencia</th><th>Revisión</th></tr></thead><tbody>
+<?php foreach ($groups as $g): $diff=$g['total']-$limit*3600; ?>
+<tr><td><a href="index.php?<?=h(http_build_query(['desde'=>$from,'hasta'=>$to,'empleado'=>$g['pin']]))?>"><?=h($g['pin'].' · '.$g['nombre'])?></a><br><?=h($g['depto'])?></td>
+<?php if ($admin): ?><td><?=h($g['empresa'])?></td><?php endif; ?>
+<td><details><summary><?=jornada_horas($g['total'])?></summary><?=h(implode(' / ',$g['dias']) ?: 'Sin intervalos completos')?></details></td>
+<td><?=$g['comida']?jornada_horas($g['comida']):'—'?></td>
+<td><?php if ($diff>0): ?><span class="badge badge-late">+<?=jornada_horas($diff)?></span><?php else: ?>—<?php endif; ?></td>
+<td><?php if ($g['avisos']): ?><details><summary><?=count($g['avisos'])?> pendientes</summary><?=h(implode(' / ',$g['avisos']))?></details><?php else: ?>—<?php endif; ?></td></tr>
+<?php endforeach; ?></tbody></table><?php if (!$groups): ?><p>Sin resultados para estos filtros.</p><?php endif; ?></section>
+<?php endif; ?></main></body></html>

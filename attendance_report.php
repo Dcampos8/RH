@@ -225,6 +225,12 @@ SQL;
             ? array_filter($punches, static fn(array $punch): bool => $punch['fecha'] >= $from)
             : $punches;
         $allRows[] = [
+            'employee_id' => $first['emp_id'],
+            'intervalos' => [
+                [$exitOnly ? null : $firstAt, $exitAt],
+                [$mealOut, $mealBack],
+                [$overtimeEntry, $overtimeEntry ? $overtimeExit : null],
+            ],
             'diagnostico' => [
                 'Entrada vinculada' => $exitOnly ? '—' : $firstAt->format('Y-m-d H:i:s'),
                 'Salida vinculada' => $exitAt?->format('Y-m-d H:i:s') ?? '—',
@@ -345,6 +351,7 @@ SQL);
                 $department = (string)$shift['departamento'];
                 if ($department !== '') $departments[$department] = $department;
                 $allRows[] = [
+                    'employee_id' => $shift['emp_id'] ?? $shift['id'],
                     'fecha' => $day, 'entrada_fecha' => null, 'empleado' => trim($shift['emp_firstname'] . ' ' . $shift['emp_lastname']),
                     'pin' => $shift['emp_pin'], 'departamento' => $department, 'horario' => $shift['shift_name'] ?: ($entry ?: 'Sin horario'),
                     'estado' => $status, 'minutos' => null, 'descuento' => 0, 'cantidad' => 0,
