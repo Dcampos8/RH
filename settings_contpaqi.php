@@ -57,7 +57,7 @@ ksort($counts);
 <body class="portal-page" style="--brand:<?=h($branding['accent_color'])?>;--brand-dark:<?=h($branding['dark_color'])?>"><main>
 <?php render_module_tabs('settings'); ?><h1>Configuración</h1><?php render_settings_tabs('contpaqi'); ?>
 <section class="card"><h2>Periodos semanales</h2>
-<p>Consulta el calendario y revisa una propuesta de cambio antes de aplicarla.</p>
+<p>Consulta fechas, movimientos y tarjetas de incidencias por empleado. Solo lectura.</p>
 <a class="button" href="periodos_nominas.php">Revisar periodos</a></section>
 <section class="card"><h2>Comparar empleados con CONTPAQi Nóminas</h2>
 <p>Se compara Nóminas con Checador por número de empleado, sin contar ceros iniciales. Sistema muestra el estatus en ADMP24 y no afecta el resultado.</p>
