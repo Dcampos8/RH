@@ -14,7 +14,7 @@ if ($kiosk && $station && $station['qr']):
 <div class="clock"><time id="time"><?=date('H:i:s',$now)?></time><div id="date"><?=date('d/m/Y',$now)?></div></div>
 <div id="qr" data-value="<?=mvQr($station['station'],intdiv($now,30))?>"></div>
 <div id="notice" role="status" aria-live="polite" hidden><b>✓ Acceso correcto</b><div id="names"></div></div>
-</main><script src="assets/qrcode.js?v=2"></script><script src="assets/estacion.js?v=1"></script></body></html>
+</main><script src="assets/qrcode.js?v=3"></script><script src="assets/estacion.js?v=1"></script></body></html>
 <?php return; endif;
 mvHeader($kiosk?'Estación de asistencia':'Mi checador');
 ?>
