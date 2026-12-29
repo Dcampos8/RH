@@ -44,6 +44,7 @@ def mobile_accounts(rows, secret):
         message = f"rh-mobile:v1:{row['emp']}:{code}".encode('utf-8')
         result.append(dict(emp=row['emp'], site=row['site'], pin=pin,
                            emp_firstname=row['emp_firstname'][:100],
+                           emp_lastname=(row.get('emp_lastname') or '').strip()[:255],
                            clave='ec1:' + hmac.digest(secret.encode('utf-8'), message, 'sha256').hex()))
     return result
 
@@ -53,7 +54,7 @@ def catalog(cursor):
         CONVERT(varchar(40),pair_until,126) AS revision,
         CASE WHEN pair_until>SYSUTCDATETIME() THEN pairing END AS pairing,
         CONVERT(varchar(19),pair_until,120) AS pair_until FROM dbo.rh_site ORDER BY id""")
-    accounts = records(cursor, """SELECT m.emp,m.site,e.emp_code,e.emp_pin AS pin,e.emp_firstname
+    accounts = records(cursor, """SELECT m.emp,m.site,e.emp_code,e.emp_pin AS pin,e.emp_firstname,e.emp_lastname
         FROM dbo.rh_mobile m JOIN dbo.hr_employee e ON e.id=m.emp
         WHERE e.emp_active=1 ORDER BY m.emp""")
     return {'sites': sites, 'accounts': mobile_accounts(accounts,os.environ['RH_CLOUD_SECRET'])}

@@ -70,6 +70,25 @@ try {
             if (!$station) mvCookie('rh_station','',1);
             if (isset($_GET['qr'])) {
                 header('Content-Type: application/json');
+                if ($_GET['qr']==='live') {
+                    if (!$station || !$station['qr']) exit('null');
+                    $now=time();
+                    $recent=mvQuery(defined('RH_CLOUD')?
+                        "SELECT p.uuid AS event_id,a.emp_firstname,a.emp_lastname,p.punch_time
+                         FROM marks p JOIN accounts a ON a.employee_id=p.emp AND a.emp=p.pin AND a.site=p.site
+                         WHERE p.site=? AND p.modo='qr' AND p.punch_time BETWEEN ? AND ? ORDER BY p.punch_time,p.uuid":
+                        "SELECT p.id AS event_id,e.emp_firstname,e.emp_lastname,CONVERT(varchar(19),p.punch_time,120) AS punch_time
+                         FROM dbo.att_punches p JOIN dbo.rh_evidence r ON r.punch=p.id
+                         JOIN dbo.hr_employee e ON e.id=p.emp_id
+                         WHERE r.site=? AND r.modo='qr' AND p.punch_time BETWEEN ? AND ? ORDER BY p.punch_time,p.id",
+                         [$station['id'],date('Y-m-d H:i:s',$now-6),date('Y-m-d H:i:s',$now)])->fetchAll(PDO::FETCH_ASSOC);
+                    $events=[];
+                    foreach ($recent as $r) {
+                        $events[]=['id'=>hash('sha256',$station['station'].'|'.$r['event_id']),
+                            'name'=>mvFullName($r),'at'=>strtotime($r['punch_time'])];
+                    }
+                    exit(json_encode(['qr'=>mvQr($station['station'],intdiv($now,30)),'now'=>$now,'events'=>$events]));
+                }
                 exit(json_encode($station && $station['qr'] ? mvQr($station['station'],intdiv(time(),30)) : null));
             }
             if ($action==='punch') {
@@ -94,9 +113,9 @@ try {
         mvCookie('rh_mobile','',1);
     } elseif (isset($_COOKIE['rh_mobile'])) {
         if (in_array($action,['punch','request'],true)) db()->beginTransaction();
-        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.employee_id AS emp,m.emp AS emp_pin,m.emp_firstname FROM accounts m JOIN sites s ON s.id=m.site
+        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.employee_id AS emp,m.emp AS emp_pin,m.emp_firstname,m.emp_lastname FROM accounts m JOIN sites s ON s.id=m.site
             WHERE m.token=? AND m.vence>UTC_TIMESTAMP() AND m.active=1 AND LEFT(m.pin,4)=\'ec1:\' FOR UPDATE':
-            'SELECT s.*,m.emp,e.emp_firstname,e.emp_pin,e.emp_code,m.clave FROM dbo.rh_mobile m WITH (UPDLOCK)
+            'SELECT s.*,m.emp,e.emp_firstname,e.emp_lastname,e.emp_pin,e.emp_code,m.clave FROM dbo.rh_mobile m WITH (UPDLOCK)
             JOIN dbo.rh_site s ON m.site=s.id JOIN dbo.hr_employee e ON e.id=m.emp
             WHERE m.token=? AND m.vence>SYSUTCDATETIME() AND e.emp_active=1',[$token])->fetch(PDO::FETCH_ASSOC);
         if ($user && !defined('RH_CLOUD')) {

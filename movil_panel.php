@@ -41,7 +41,8 @@ unset($_SESSION['mvResult']);
 <link rel="stylesheet" href="assets/panel.css?v=1"><title><?=$tabs[$view][0]?> · Mi checador</title></head>
 <body><main>
 <header><div><small>TRANSPORTES VALADEZ</small>
-<h1><?=$view==='checar'?'Hola, '.mvHtml($user['emp_firstname']):$tabs[$view][0]?></h1></div>
+<h1><?=$view==='checar'?'Hola, '.mvHtml(mvFullName($user)):$tabs[$view][0]?></h1>
+<?php if ($view!=='checar'): ?><p><?=mvHtml(mvFullName($user))?></p><?php endif; ?></div>
 <a aria-label="Mi perfil" class="avatar" href="?vista=perfil"><?=mvHtml(mb_substr($user['emp_firstname'],0,1))?></a></header>
 <p role="status"><?=mvHtml($message)?></p>
 <?php if ($view==='checar'): ?>
@@ -99,7 +100,7 @@ $days=array_filter($groups,fn($key)=>$key>=$from && $key<=$to,ARRAY_FILTER_USE_K
 <?php else: ?><section>Aclaraciones no disponibles. Contacta a RH.</section><?php endif; ?>
 <?php else: ?>
 <section><h2>Mi información</h2><dl>
-<dt>Nombre</dt><dd><?=mvHtml($user['emp_firstname'])?></dd>
+<dt>Nombre completo</dt><dd><?=mvHtml(mvFullName($user))?></dd>
 <dt>Número de empleado</dt><dd><?=mvHtml($user['emp_pin'])?></dd>
 <dt>Sucursal</dt><dd><?=mvHtml($user['nombre'])?></dd></dl>
 <?php mvForm('logout'); ?><button class="logout">Cerrar sesión</button></form></section>

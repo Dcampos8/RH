@@ -29,6 +29,9 @@ function mvCodeMatches($row,$input) {
 function mvSessionProof($key,$code) {
     return 'session:'.hash_hmac('sha256',trim((string)$code),$key);
 }
+function mvFullName(array $person): string {
+    return trim(trim((string)$person['emp_firstname']).' '.trim((string)($person['emp_lastname']??'')));
+}
 function mvHtml($text) {
     return htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
 }

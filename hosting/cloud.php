@@ -58,11 +58,11 @@ function cloudSync($data) {
         foreach ($data['accounts'] as $a) {
             mvCheck(preg_match('/^ec1:[a-f0-9]{64}$/D',$a['clave'])===1,'Actualiza el puente de RH');
             // El puente conserva emp=id local, pin=emp_pin y clave=verificador de emp_code.
-            mvQuery('INSERT INTO accounts(employee_id,emp,emp_firstname,site,pin,active) VALUES(?,?,?,?,?,1)
+            mvQuery('INSERT INTO accounts(employee_id,emp,emp_firstname,emp_lastname,site,pin,active) VALUES(?,?,?,?,?,?,1)
                 ON DUPLICATE KEY UPDATE token=IF(pin=VALUES(pin) AND site=VALUES(site) AND emp=VALUES(emp),token,NULL),
                 bloqueo=IF(pin=VALUES(pin),bloqueo,NULL),fallos=IF(pin=VALUES(pin),fallos,0),
-                emp=VALUES(emp),emp_firstname=VALUES(emp_firstname),site=VALUES(site),pin=VALUES(pin),active=1',
-                [$a['emp'],$a['pin'],$a['emp_firstname'],$a['site'],$a['clave']]);
+                emp=VALUES(emp),emp_firstname=VALUES(emp_firstname),emp_lastname=VALUES(emp_lastname),site=VALUES(site),pin=VALUES(pin),active=1',
+                [$a['emp'],$a['pin'],$a['emp_firstname'],$a['emp_lastname']??'',$a['site'],$a['clave']]);
         }
         $pdo->exec('DELETE FROM accounts WHERE active=0');
         $ids=array_map('intval',array_column($data['sites'],'id'));
