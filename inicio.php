@@ -97,7 +97,6 @@ if (has_permission('interviews_view')) {
 <?php if (!$modules): ?><p>Tu cuenta todavía no tiene módulos habilitados.</p><?php else: ?>
 <div class="home-grid">
 <?php foreach ($modules as [$icon,$label,$url]): ?>
-<?php if ($icon === 'checador' && has_permission('report_view')) $url = 'dashboard_checador.php'; ?>
 <a class="home-card home-module" href="<?=h($url)?>">
 <span class="home-icon"><?=portal_icon($icon)?></span><span><strong><?=h($label)?></strong><small><?=h($descriptions[$icon])?></small></span>
 <span aria-hidden="true">↗</span></a>

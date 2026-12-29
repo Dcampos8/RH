@@ -232,8 +232,11 @@ body.portal-page, body.login-page {
 .portal-page button[name="exportar"]:hover, .portal-page a.btn-export:hover { background: #104b40; color: #fff; }
 .portal-page :is(a, button, input, select, summary):focus-visible, .login-page :is(button, input):focus-visible { outline: 3px solid #5088d4; outline-offset: 2px; }
 
+.portal-page .portal-nav .nav-toggle { display:none; }
 @media (min-width: 1050px) {
-  .portal-page > main { padding-left: calc(244px + clamp(16px, 3vw, 42px)); }
+  .portal-page { --nav-size:244px; }
+  .portal-page.nav-compact { --nav-size:78px; }
+  .portal-page > main { padding-left: calc(var(--nav-size) + clamp(16px, 3vw, 42px)); }
   .portal-page .portal-nav {
     position: fixed;
     inset: 0 auto 0 0;
@@ -241,15 +244,26 @@ body.portal-page, body.login-page {
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
-    width: 244px;
+    width: var(--nav-size);
     margin: 0;
     padding: 26px 14px 16px;
     overflow-y: auto;
     border: 0;
     border-radius: 0;
   }
-  .portal-nav-title { flex-basis: auto; margin-bottom: 8px; }
+  .portal-nav-title { flex-basis:auto; display:flex; align-items:center; justify-content:space-between; padding:0 0 0 9px; margin-bottom:8px; }
+  .portal-page .portal-nav .nav-toggle:not([hidden]) { display:flex; width:42px; justify-content:center; padding:0; background:#ffffff12; cursor:pointer; }
+  .portal-page .portal-nav .nav-toggle:hover { background:#ffffff26; }
+  .portal-page .portal-nav > a { flex-shrink:0; }
+  .portal-page.nav-compact .portal-nav { padding-inline:8px; scrollbar-width:thin; }
+  .nav-compact .portal-nav span { display:none; }
+  .portal-page.nav-compact .portal-nav :is(a,button,.portal-nav-title) { padding-inline:0; justify-content:center; }
+  .nav-compact .nav-toggle svg { transform:rotate(180deg); }
   .portal-page .portal-nav form { margin: auto 0 0; padding-top: 14px; border-top: 1px solid #ffffff26; }
+}
+@media (min-width:1050px) and (prefers-reduced-motion:no-preference) {
+  .portal-page.nav-ready > main { transition:padding-left .2s ease; }
+  .portal-page.nav-ready .portal-nav { transition:width .2s ease; }
 }
 @media (max-width: 540px) {
   .portal-page .portal-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

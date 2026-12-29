@@ -165,9 +165,9 @@ function require_permission(string $permission): void
 
 function default_user_route(): string
 {
-    if (is_admin_user()) return 'index.php';
+    if (is_admin_user() && has_permission('report_view')) return 'dashboard_checador.php';
     foreach ([
-        'report_view' => 'index.php',
+        'report_view' => 'dashboard_checador.php',
         'employee_view' => 'empleados.php',
         'schedule_view' => 'horarios.php',
         'platform_users_manage' => 'users.php',

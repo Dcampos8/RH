@@ -88,6 +88,9 @@ foreach ($states as $state => $color) {
 <?php render_module_tabs('checador'); ?>
 <h1>Panel de asistencia</h1>
 <nav><a href="index.php?<?=h(http_build_query($filters))?>">Reporte diario</a>
+<a href="jornada_semanal.php?fecha=<?=h($from)?>">Jornada semanal</a>
+<?php if (has_permission('employee_view')): ?><a href="empleados.php">Empleados</a><?php endif; ?>
+<?php if (has_permission('schedule_view')): ?><a href="horarios.php">Horarios</a><?php endif; ?>
 <?php if ($manage): ?><a href="incidencias.php?<?=h(http_build_query($filters))?>">Gestionar incidencias</a><?php endif; ?>
 <?php if ($requests!==null): ?><a href="aclaraciones.php">Aclaraciones pendientes · <?=$requests?> en total</a><?php endif; ?></nav>
 <form method="get" class="filters">

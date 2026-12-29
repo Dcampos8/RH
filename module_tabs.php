@@ -5,7 +5,7 @@ function portal_modules(): array
 {
     $checadorRoute = 'sin_acceso.php';
     foreach ([
-        'report_view' => 'index.php',
+        'report_view' => 'dashboard_checador.php',
         'employee_view' => 'empleados.php',
         'schedule_view' => 'horarios.php',
         'sync_run' => 'sin_acceso.php',
@@ -38,26 +38,33 @@ function render_module_tabs(string $activeModule): void
 {
     ?>
     <nav class="portal-nav" aria-label="Módulos principales">
-        <div class="portal-nav-title">Módulos</div>
+        <div class="portal-nav-title"><span>Módulos</span>
+            <button type="button" class="nav-toggle" hidden aria-expanded="true" aria-label="Retraer menú">
+                <?=portal_icon('collapse')?>
+            </button>
+        </div>
         <?php foreach (portal_modules() as [$key, $label, $url, $allowed]): ?>
             <?php if ($allowed): ?>
-                <a href="<?=h($url)?>" <?=$activeModule === $key ? 'aria-current="page"' : ''?>>
+                <a href="<?=h($url)?>" title="<?=h($label)?>" aria-label="<?=h($label)?>" <?=$activeModule === $key ? 'aria-current="page"' : ''?>>
                     <?=portal_icon($key)?><span><?=h($label)?></span>
                 </a>
             <?php endif; ?>
         <?php endforeach; ?>
         <form class="module-logout" method="post" action="logout.php">
             <input type="hidden" name="csrf" value="<?=h(csrf_token())?>">
-            <button type="submit"><?=portal_icon('logout')?> Cerrar sesión</button>
+            <button type="submit" title="Cerrar sesión" aria-label="Cerrar sesión"><?=portal_icon('logout')?> <span>Cerrar sesión</span></button>
         </form>
     </nav>
+    <script src="assets/menu.js?v=1"></script>
     <?php
 }
 
 function portal_icon(string $name): string
 {
-    if (in_array($name, ['payroll','contpaqi'],true)) $name = 'overtime';
+    if ($name === 'contpaqi') $name = 'overtime';
     $paths = [
+        'collapse' => '<path d="M11 6l-6 6 6 6m8-12-6 6 6 6"/>',
+        'payroll' => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 12h3m4 0h1M8 16h3m4 0h1"/>',
         'access' => '<circle cx="7" cy="12" r="5"/><path d="M12 12h10m-2 0v4m-4-4v3"/>',
         'inicio' => '<path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/>',
         'checador' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
