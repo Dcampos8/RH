@@ -93,8 +93,8 @@ try {
         mvQuery(defined('RH_CLOUD')?'UPDATE accounts SET token=NULL WHERE token=?':'UPDATE dbo.rh_mobile SET token=NULL WHERE token=?',[$token]);
         mvCookie('rh_mobile','',1);
     } elseif (isset($_COOKIE['rh_mobile'])) {
-        if ($action==='punch') db()->beginTransaction();
-        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.employee_id AS emp,m.emp_firstname FROM accounts m JOIN sites s ON s.id=m.site
+        if (in_array($action,['punch','request'],true)) db()->beginTransaction();
+        $user=mvQuery(defined('RH_CLOUD')?'SELECT s.*,m.employee_id AS emp,m.emp AS emp_pin,m.emp_firstname FROM accounts m JOIN sites s ON s.id=m.site
             WHERE m.token=? AND m.vence>UTC_TIMESTAMP() AND m.active=1 AND LEFT(m.pin,4)=\'ec1:\' FOR UPDATE':
             'SELECT s.*,m.emp,e.emp_firstname,e.emp_pin,e.emp_code,m.clave FROM dbo.rh_mobile m WITH (UPDLOCK)
             JOIN dbo.rh_site s ON m.site=s.id JOIN dbo.hr_employee e ON e.id=m.emp
@@ -110,9 +110,44 @@ try {
             mvCheck(in_array($mode,['gps','qr'],true),'Usa una modalidad móvil.');
             $_SESSION['mvResult']=mvPunch($user['emp'],$user,$mode);
         }
-        if ($user) $history=mvQuery(defined('RH_CLOUD')?'SELECT punch_time,movimiento,modo FROM marks WHERE emp=? ORDER BY punch_time DESC LIMIT 12':
-            'SELECT TOP 12 p.punch_time,r.movimiento,r.modo FROM dbo.att_punches p
-            LEFT JOIN dbo.rh_evidence r ON p.id=r.punch WHERE p.emp_id=? ORDER BY p.punch_time DESC',[$user['emp']])->fetchAll(PDO::FETCH_ASSOC);
+        if ($action==='request') {
+            mvCheck($user,'Vuelve a iniciar sesión.');
+            $day=(string)($_POST['day']??'');
+            $reason=trim((string)($_POST['reason']??''));
+            $date=DateTimeImmutable::createFromFormat('!Y-m-d',$day);
+            mvCheck($date && $date->format('Y-m-d')===$day && $day<=date('Y-m-d') && $day>=date('Y-m-d',strtotime('-29 days')),'Selecciona una fecha de los últimos 30 días.');
+            mvCheck($reason!=='' && mb_strlen($reason)<=500,'Escribe un motivo de hasta 500 caracteres.');
+            $uid=bin2hex(random_bytes(16));
+            if (defined('RH_CLOUD')) {
+                mvQuery('INSERT INTO mobile_requests(uuid,emp,employee_number,work_day,reason,created_utc) VALUES(?,?,?,?,?,UTC_TIMESTAMP())',
+                    [$uid,$user['emp'],$user['emp_pin'],$day,$reason]);
+            } else {
+                mvQuery('INSERT dbo.rh_mobile_request(uuid,emp,work_day,reason) VALUES(?,?,?,?)',[$uid,$user['emp'],$day,$reason]);
+            }
+            db()->commit();
+            $_SESSION['mvResult']='Solicitud registrada · '.substr($uid,0,10);
+        }
+        if ($user && !$action) {
+            $since=date('Y-m-d',strtotime('-29 days'));
+            $history=mvQuery(defined('RH_CLOUD')?'SELECT uuid,punch_time,movimiento,modo FROM marks WHERE emp=? AND pin=? AND punch_time>=? ORDER BY punch_time DESC':
+                'SELECT p.id AS folio,p.punch_time,r.movimiento,r.modo FROM dbo.att_punches p
+                LEFT JOIN dbo.rh_evidence r ON p.id=r.punch WHERE p.emp_id=? AND p.punch_time>=? ORDER BY p.punch_time DESC',
+                defined('RH_CLOUD')?[$user['emp'],$user['emp_pin'],$since]:[$user['emp'],$since])->fetchAll(PDO::FETCH_ASSOC);
+            try {
+                if (defined('RH_CLOUD')) {
+                    $saved=mvQuery('SELECT entries FROM mobile_history WHERE emp=? AND employee_number=?',[$user['emp'],$user['emp_pin']])->fetchColumn();
+                    $merged=[];
+                    foreach (array_merge($history,json_decode($saved?:'[]',true,32,JSON_THROW_ON_ERROR)) as $item) {
+                        if ($item['punch_time'] >= $since) $merged[$item['uuid']??('local'.$item['folio'])]=$item;
+                    }
+                    $history=array_values($merged);
+                    usort($history,fn($a,$b)=>strcmp($b['punch_time'],$a['punch_time']));
+                }
+                $requests=mvQuery(defined('RH_CLOUD')?'SELECT uuid,work_day,reason,answer,received FROM mobile_requests WHERE emp=? AND employee_number=? ORDER BY created_utc DESC':
+                    'SELECT uuid,work_day,reason,answer,1 AS received FROM dbo.rh_mobile_request WHERE emp=? ORDER BY created_utc DESC',
+                    defined('RH_CLOUD')?[$user['emp'],$user['emp_pin']]:[$user['emp']])->fetchAll(PDO::FETCH_ASSOC);
+            } catch (Throwable $unavailable) { error_log('Solicitudes móviles: '.$unavailable->getCode()); }
+        }
     }
     if ($action) { header('Location: movil.php'.($kiosk?'?station=1':''),true,303); exit; }
 } catch(Throwable $e) {

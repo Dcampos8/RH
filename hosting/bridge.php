@@ -34,6 +34,23 @@ try {
         case 'catalog': cloudSync($payload['data']); break;
         case 'pull': $rows=cloudPull(); break;
         case 'ack': cloudConfirm($payload['ids']); break;
+        case 'requests':
+            $rows=mvQuery('SELECT uuid,emp,employee_number,work_day,reason,created_utc FROM mobile_requests
+                WHERE received IS NULL ORDER BY created_utc LIMIT 100')->fetchAll();
+            break;
+        case 'reviews':
+            db()->beginTransaction();
+            foreach ($payload['ids'] as $id) mvQuery('UPDATE mobile_requests SET received=UTC_TIMESTAMP() WHERE uuid=? AND received IS NULL',[$id]);
+            foreach ($payload['answers'] as $a) {
+                mvQuery('UPDATE mobile_requests SET answer=?,answered_utc=? WHERE uuid=? AND emp=? AND answer IS NULL',
+                    [$a['answer'],$a['answered_utc'],$a['uuid'],$a['emp']]);
+                if (mvQuery('SELECT uuid FROM mobile_requests WHERE uuid=? AND emp=? AND answer IS NOT NULL',[$a['uuid'],$a['emp']])->fetchColumn()) $rows[]=$a['uuid'];
+            }
+            db()->exec('DELETE FROM mobile_history');
+            $save=db()->prepare('INSERT INTO mobile_history(emp,employee_number,entries) VALUES (?,?,?)');
+            foreach ($payload['history'] as $h) $save->execute([$h['emp'],$h['number'],json_encode($h['entries'],JSON_THROW_ON_ERROR)]);
+            db()->commit();
+            break;
         default: throw new InvalidArgumentException();
     }
     $pending=mvQuery('SELECT COUNT(*) FROM marks WHERE received IS NULL')->fetchColumn();

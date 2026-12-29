@@ -119,6 +119,44 @@ def store(cursor, row, allocate_id):
     cursor.execute('INSERT dbo.rh_cloud_receipt(uuid,punch) VALUES(?,?)',uid,punch)
 
 
+def sync_reviews(conn, cursor, request, accounts):
+    cursor.execute("SELECT OBJECT_ID('dbo.rh_mobile_request','U')")
+    if not cursor.fetchone()[0]:
+        return
+    conn.commit()
+    incoming = request('requests')['rows']
+    accepted = []
+    for row in incoming:
+        uid = row['uuid']
+        cursor.execute("""IF NOT EXISTS (SELECT 1 FROM dbo.rh_mobile_request WITH (UPDLOCK,HOLDLOCK) WHERE uuid=?)
+            INSERT dbo.rh_mobile_request(uuid,emp,work_day,reason,created_utc,cloud)
+            SELECT ?,id,CAST(? AS date),?,CONVERT(datetime2,?,120),1 FROM dbo.hr_employee
+            WHERE id=? AND emp_pin=?""",uid,uid,row['work_day'],row['reason'],row['created_utc'],row['emp'],row['employee_number'])
+        cursor.execute('SELECT uuid FROM dbo.rh_mobile_request WHERE uuid=? AND emp=? AND cloud=1',uid,row['emp'])
+        if cursor.fetchone():
+            accepted.append(uid)
+    conn.commit()
+    answers = records(cursor, """SELECT uuid,emp,answer,CONVERT(varchar(19),answered_utc,120) AS answered_utc
+        FROM dbo.rh_mobile_request WHERE cloud=1 AND delivered=0 AND answered_utc IS NOT NULL""")
+    history = {a['emp']:dict(emp=a['emp'],number=a['pin'],entries=[]) for a in accounts}
+    for mark in records(cursor, """SELECT p.emp_id AS emp,p.id AS folio,CONVERT(varchar(19),p.punch_time,120) AS punch_time,
+            r.movimiento,r.modo,c.uuid FROM dbo.att_punches p
+            JOIN dbo.rh_mobile m ON m.emp=p.emp_id
+            LEFT JOIN dbo.rh_evidence r ON r.punch=p.id
+            LEFT JOIN dbo.rh_cloud_receipt c ON c.punch=p.id
+            WHERE p.punch_time>=DATEADD(day,-29,CAST(GETDATE() AS date))"""):
+        emp = mark['emp']
+        if emp in history:
+            history[emp]['entries'].append({k:v for k,v in mark.items() if k != 'emp'})
+    conn.commit()
+    delivered = request('reviews',ids=accepted,answers=answers,history=list(history.values()))['rows']
+    for uid in delivered:
+        cursor.execute('UPDATE dbo.rh_mobile_request SET delivered=1 WHERE uuid=? AND cloud=1 AND answered_utc IS NOT NULL',uid)
+    conn.commit()
+    if len(accepted) != len(incoming) or len(delivered) != len(answers):
+        raise ValueError('Aclaraciones pendientes de validar')
+
+
 def sync(conn, allocate_id, request=post):
     cursor = conn.cursor()
     cursor.execute("""SET NOCOUNT ON; SET XACT_ABORT ON;
@@ -161,6 +199,13 @@ def sync(conn, allocate_id, request=post):
             pending,len(failed),pending,len(failed))
         conn.commit()
         print('Confirmadas:',total,'Pendientes:',pending,'Errores:',len(failed))
+        if 'accounts' in data:
+            try:
+                sync_reviews(conn,cursor,request,data['accounts'])
+            except Exception as exc:
+                conn.rollback()
+                print('Aclaraciones pendientes:',type(exc).__name__,file=sys.stderr)
+                return 1
         return 1 if failed else 0
     finally:
         conn.rollback()
