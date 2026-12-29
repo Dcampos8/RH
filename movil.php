@@ -149,13 +149,13 @@ try {
             } catch (Throwable $unavailable) { error_log('Solicitudes móviles: '.$unavailable->getCode()); }
         }
     }
-    if ($action) { header('Location: movil.php'.($kiosk?'?station=1':''),true,303); exit; }
+    if ($action) { header('Location: movil.php'.($kiosk?'?station=1':($action==='request'?'?vista=aclaraciones':'')),true,303); exit; }
 } catch(Throwable $e) {
     if (isset($pdoMobile) && $pdoMobile->inTransaction()) $pdoMobile->rollBack();
     $error=$e instanceof DomainException?$e->getMessage():'Servicio no disponible. Consulta con RH antes de repetir la checada.';
     if ($_SERVER['REQUEST_METHOD']==='POST') {
         $_SESSION['mvResult']=$error;
-        header('Location: movil.php'.($kiosk?'?station=1':''),true,303);
+        header('Location: movil.php'.($kiosk?'?station=1':(($action??'')==='request'?'?vista=aclaraciones':'')),true,303);
         exit;
     }
 }

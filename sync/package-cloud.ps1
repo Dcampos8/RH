@@ -9,6 +9,8 @@ Copy-Item "$root/sql/hosting.sql" "$folder/hosting.sql"
 Add-Content "$folder/hosting.sql" -Value (Get-Content "$root/sql/hosting_requests.sql" -Raw)
 Copy-Item "$root/hosting/INSTRUCCIONES.md" "$folder/"
 Copy-Item "$root/movil.php" "$folder/public_html/controller.php"
+Copy-Item "$root/movil_panel.php" "$folder/public_html/"
+Copy-Item "$root/assets/panel.css" "$folder/public_html/assets/"
 foreach($item in 'movil_base.php','movil_view.php','movil.webmanifest','assets/movil.js','assets/movil.css','assets/movil192.png','assets/movil512.png','assets/qrcode.js','assets/jsQR-LICENSE.txt','assets/dist/jsQR.js'){
     Copy-Item "$root/$item" "$folder/public_html/$item"
 }
