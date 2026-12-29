@@ -10,18 +10,12 @@ $year=max(2000,min(2100,(int)($_GET['ejercicio']??2027)));
 $week=max(1,min(54,(int)($_GET['semana']??3)));
 function periodo_semanal(PDO $pdo,int $year,int $week): array
 {
-    $columns=$pdo->query("SELECT LOWER(COLUMN_NAME) FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='nom10002'")->fetchAll(PDO::FETCH_COLUMN);
-    $select=[];
-    foreach (['id'=>['idperiodo'],'numero'=>['numeroperiodo','numperiodo','periodo'],
-        'inicio'=>['fechainicio','fechainicial'],'fin'=>['fechafin','fechafinal'],'pago'=>['fechapago','fechadepago']] as $key=>$choices) {
-        $found=array_intersect($choices,$columns);
-        if (!$found) throw new RuntimeException("Falta verificar el campo de $key o el acceso de lectura a NOM10002.");
-        $select[$key]='['.reset($found).']';
-    }
-    $stmt=$pdo->prepare("SELECT {$select['id']} AS clave, CONVERT(char(10),{$select['inicio']},23) AS inicio,
-        CONVERT(char(10),{$select['fin']},23) AS fin, CONVERT(char(10),{$select['pago']},23) AS pago
-        FROM dbo.nom10002 WHERE ejercicio=? AND idtipoperiodo=2 AND {$select['numero']}=?");
+    $stmt=$pdo->prepare("SELECT p.idperiodo AS clave, CONVERT(char(10),p.fechainicio,23) AS inicio,
+        CONVERT(char(10),p.fechafin,23) AS fin, CONVERT(char(10),p.fechaPago,23) AS pago,
+        p.calculado, p.afectado,
+        (SELECT COUNT_BIG(m.idperiodo) FROM dbo.nom10010 m WHERE m.idperiodo=p.idperiodo) AS dyh,
+        (SELECT COUNT_BIG(s.idperiodo) FROM dbo.nom10025 s WHERE s.idperiodo=p.idperiodo) AS septimo
+        FROM dbo.nom10002 p WHERE p.ejercicio=? AND p.idtipoperiodo=2 AND p.numeroperiodo=?");
     $stmt->execute([$year,$week]);
     $data=$stmt->fetchAll(PDO::FETCH_ASSOC);
     if (count($data)!==1) throw new RuntimeException($data?'Hay varios periodos coincidentes.':'No se encontró el periodo.');
@@ -44,10 +38,14 @@ function periodo_semanal(PDO $pdo,int $year,int $week): array
     $row=periodo_semanal(nominas_conexion($id,portal_database_config()),$year,$week);
 } catch (RuntimeException|InvalidArgumentException $e) {
     echo '<p role="alert">'.h($e instanceof PDOException?nominas_diagnostico($e):$e->getMessage()).'</p>';
-    echo '<p>Revisa el diagnóstico en SSMS con sql/diagnostico_periodos.sql para la semana 3 de 2027.</p></section>';
+    echo '<p>Verifica la lectura de NOM10002, NOM10010 y NOM10025.</p></section>';
     continue;
 } ?>
 <p>ID interno <?=h($row['clave'])?> · Inicio <?=h($row['inicio'])?> · Fin <?=h($row['fin'])?> · Pago <?=h($row['pago']?:'Sin fecha')?></p>
+<p>Calculado · <?=h(['No','Sí'][$row['calculado']]??'Sin dato')?> · Afectado · <?=h(['No','Sí'][$row['afectado']]??'Sin dato')?></p>
+<p>Días y horas vigentes (NOM10010) · <?=h($row['dyh'])?> registros<br>
+Séptimo día (NOM10025) · <?=h($row['septimo'])?> registros</p>
+<p class="hint"><?=($row['dyh'] || $row['septimo'])?'Hay registros vinculados. Revisa su origen en Nóminas.':'Sin coincidencias en estas dos tablas. Puede haber otros vínculos.'?></p>
 <form class="period-fields proposal">
 <label>Propuesta<select name="accion"><option value="edit">Editar fechas</option><option value="delete">Eliminar periodo</option></select></label>
 <?php foreach(['inicio'=>'Inicio','fin'=>'Fin','pago'=>'Pago'] as $key=>$label): ?>
